@@ -47,6 +47,7 @@ from .geometry import (
     SPAWN_Z,
     TABLE_Z,
     TRAIN_REGIONS,
+    debounce_progress,
     fallback_points,
 )
 from .mdp import filled_slots, pyramid_settled, reset_cups_scatter
@@ -255,25 +256,23 @@ class CupPyramidEnvCfg(SingleArmFrankaTaskEnvCfg):
         return filled.sum(dim=1)
 
     def task_progress(self, env) -> torch.Tensor:
-        """(num_envs,) long: slots filled, debounced (see ``progress_hold_steps``); updated at most once per step.
+        """(num_envs,) long: slots filled, debounced (``geometry.debounce_progress``); updated once per step.
 
-        Right after a reset (episode step <= 1) the count is taken as is, so a perturbed start begins at 3.
+        A new episode takes the raw count at once, so a perturbed start begins at 3.
         """
-        raw = self.raw_task_progress(env).to(torch.long)
-        state = getattr(env, "_cup_pyramid_progress", None)
-        if state is None or state["stable"].shape != raw.shape:
-            state = {"stable": raw.clone(), "cand": raw.clone(), "count": torch.zeros_like(raw), "step": -1}
-            env._cup_pyramid_progress = state
         step = int(getattr(env, "common_step_counter", 0))
-        if state["step"] != step:  # once per env step, however often the hooks ask
-            state["step"] = step
-            same = raw == state["cand"]
-            state["count"] = torch.where(same, state["count"] + 1, torch.ones_like(raw))
-            state["cand"] = raw
-            take = state["count"] >= self.progress_hold_steps
-            fresh = env.episode_length_buf.to(raw.device) <= 1
-            state["stable"] = torch.where(take | fresh, raw, state["stable"])
-        return state["stable"].clone()
+        if getattr(env, "_cup_pyramid_progress_step", None) != step:  # once per env step, however often asked
+            raw = self.raw_task_progress(env)
+            # Per-env reset count, advanced by every cup reset (mdp._episode_generators): the episode id.
+            resets = getattr(env, "_cup_pyramid_reset_count", None) or [0] * env.num_envs
+            env._cup_pyramid_progress = debounce_progress(
+                getattr(env, "_cup_pyramid_progress", None),
+                raw,
+                torch.tensor(resets, dtype=torch.long, device=raw.device),
+                self.progress_hold_steps,
+            )
+            env._cup_pyramid_progress_step = step
+        return env._cup_pyramid_progress.stable.clone()
 
     def episode_seed(self, env, env_id: int) -> int:
         """Seed of the episode running in ``env_id`` (see ``mdp.py``); -1 before the first reset."""

@@ -500,3 +500,38 @@ def settle_steps(settle_time_s: float, step_dt: float) -> int:
     """Consecutive control steps that make up ``settle_time_s`` (at least 1)."""
     # The small epsilon keeps 1.0 / (1 / 60) = 60.000000000000004 from rounding up to 61.
     return max(1, math.ceil(settle_time_s / step_dt - 1e-6))
+
+
+@dataclass
+class ProgressDebounce:
+    """State of :func:`debounce_progress` for a batch of envs (all tensors (num_envs,) long)."""
+
+    stable: torch.Tensor  # the debounced count returned to callers
+    cand: torch.Tensor  # the raw count seen at the last update
+    count: torch.Tensor  # consecutive updates the raw count has equalled ``cand``
+    episode: torch.Tensor  # episode id (per-env reset count) at the last update
+
+
+def debounce_progress(
+    state: ProgressDebounce | None, raw: torch.Tensor, episode: torch.Tensor, hold_steps: int
+) -> ProgressDebounce:
+    """One update of the debounced slot count: a new raw count is taken once it has held ``hold_steps`` updates.
+
+    Call it once per control step. ``episode`` is a per-env episode id that changes at every reset of that env
+    (the reset count kept by ``mdp._episode_generators``). An env whose id changed since its last update has
+    started a new episode: its raw count is taken at once, so a perturbed start begins at 3 and nothing carries
+    over from the previous episode. The id, rather than the episode step, marks the new episode because the
+    LeRobot recorder skips the first five steps of every episode (so the first update can come at step 6), and
+    with several envs a previous episode may have been too short to leave a usable step count.
+    """
+    import torch
+
+    raw = raw.to(torch.long)
+    episode = episode.to(device=raw.device, dtype=torch.long)
+    if state is None or state.stable.shape != raw.shape:
+        return ProgressDebounce(raw.clone(), raw.clone(), torch.ones_like(raw), episode.clone())
+    new_episode = episode != state.episode
+    same = (raw == state.cand) & ~new_episode
+    count = torch.where(same, state.count + 1, torch.ones_like(raw))
+    take = (count >= hold_steps) | new_episode
+    return ProgressDebounce(torch.where(take, raw, state.stable), raw.clone(), count, episode.clone())

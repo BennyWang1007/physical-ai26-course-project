@@ -340,6 +340,46 @@ environment variables help with debugging:
 two cameras refresh every 1/30 s (`update_period` of the template, as in the
 Entry Level tasks), so consecutive frames share each image.
 
+### 4.1 Recorded Uniform datasets
+
+Both datasets are on the Hugging Face Hub (public, LeRobot v3.0) and were
+recorded with `HCIS-CupPyramid-SingleArm-v0` on Isaac Sim 5.1. The policy
+was the code policy of section 3, every episode is a success, and the
+distribution is Uniform (section 2.3).
+
+| Dataset | Episodes | Frames | `--seed` | Episode seeds |
+|---|---|---|---|---|
+| [`LouisChang/cup_pyramid_pilot10`](https://huggingface.co/datasets/LouisChang/cup_pyramid_pilot10) | 10 | 45,047 | 0 | 0 + 101·k |
+| [`LouisChang/cup_pyramid_base100`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base100) | 100 | 449,727 | 100, 110, …, 190 (one per 10 episodes) | `seed`·1,000,003 + 101·k |
+
+- **How it was recorded.**
+  - Base 100 was recorded as ten 10-episode parts on 4 GPUs in parallel,
+    with seed 100 + 10·c for part c.
+  - The parts were merged in part order with
+    `lerobot.datasets.aggregate.aggregate_datasets`.
+  - The merged dataset was uploaded after every finished part.
+- **Seeds.**
+  - No episode seed repeats within or across the two datasets.
+  - No recording seed is 42, and none uses `EVAL_SEED_OFFSET`.
+- **Outcomes.**
+  - Every episode ends with all 6 slots filled, after 4,294–4,725 frames
+    (about 72–79 s).
+  - The code policy made no failed attempt in all 110 episodes.
+- **Label fix.** The data was recorded before the debounce fix of section
+  5. In 99 of the 110 episodes, every episode after the first of a
+  recording run, frames 0–4 of `factor.step_index` / `factor.slots_filled`
+  still held the previous episode's final values (6, 6). These were
+  corrected after recording to frame 5's values (1, 0), together with the
+  per-episode and global stats of the two columns.
+  - The correction is exact. The debounce switched to (1, 0) at frame 5,
+    which it does only after the raw count held 0 for six updates, so
+    frames 0–5 had a raw count of 0.
+  - No other column changed.
+- **Recording on a cluster with NFS home directories.** Point
+  `HF_LEROBOT_HOME` at node-local disk while recording and copy the dataset
+  afterwards. LeRobot writes one PNG per camera frame before encoding, and
+  on NFS the simulator mostly waits on I/O.
+
 ## 5. Dataset columns
 
 Besides the standard columns and the verification columns of every task
@@ -364,8 +404,17 @@ The debounce (`progress_hold_steps = 6`) exists because the raw count
 flickers for a frame or two while a cup lands or another cup touches it (its
 speed briefly exceeds `max_speed`). Without it, a recorded 3-cup episode on
 Isaac Sim 5.1 showed `step_index` going 2 → 3 → 2 → 3 within three frames.
-Right after a reset the count is taken as is, so a perturbed start begins at
-3 slots.
+The logic is the pure function `geometry.debounce_progress` (unit-tested).
+A new episode takes the count as is from its first frame, so a perturbed
+start begins at 3 slots. The new episode is recognised by the per-env reset
+count (`env._cup_pyramid_reset_count`), not by the episode step: the LeRobot
+recorder skips the first five steps of every episode, so the first frame
+comes at step 6.
+
+The debounce keeps a dip when a placed cup really moves: if it moves faster
+than `max_speed` for at least 6 steps, for example when the next cup bumps
+it, the count drops and then comes back. Base 100 has 8 such dips (6–26
+frames each).
 
 Note: a held cup never counts, so `factor.slots_filled` does not count the
 cup being placed until the fingers open.

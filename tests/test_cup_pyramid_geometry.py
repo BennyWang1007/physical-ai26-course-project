@@ -411,3 +411,42 @@ def test_perturbed_start():
         rest = [p for i, p in enumerate(xy) if i not in a[0, :3].tolist()]
         assert all(geo.in_regions(x, y, geo.TRAIN_REGIONS) for x, y in rest)
         assert _min_dist(xy) >= geo.PYRAMID_SPACING - 1e-9
+
+
+# --- debounced progress (factor.step_index / factor.slots_filled) -------------------------------------------
+
+
+def _run_debounce(raws, episodes, hold=6):
+    st, out = None, []
+    for r, e in zip(raws, episodes):
+        st = geo.debounce_progress(st, torch.tensor([r]), torch.tensor([e]), hold)
+        out.append(int(st.stable[0]))
+    return out
+
+
+def test_debounce_ignores_short_flicker_and_takes_held_changes():
+    raws = [0] * 5 + [1, 0, 1, 1] + [1] * 6 + [0, 0] + [1] * 3
+    out = _run_debounce(raws, [1] * len(raws))
+    assert out[:9] == [0] * 9  # the single 1 and the first 1, 1 do not hold six updates
+    first_one = out.index(1)
+    assert first_one == 12 and all(v == 1 for v in out[first_one:])  # 1 held from update 7 to 12; 0, 0 ignored
+
+
+def test_debounce_new_episode_takes_raw_at_once():
+    # Episode 1 ends at 6; episode 2's raw count is 0 from its first update on (however late that comes).
+    assert _run_debounce([6] * 10 + [0] * 3, [1] * 10 + [2] * 3) == [6] * 10 + [0, 0, 0]
+
+
+def test_debounce_new_episode_after_a_very_short_one():
+    # Episode 2 lasts two updates with raw 3; episode 3 must not inherit them.
+    assert _run_debounce([6, 6, 3, 3, 0, 0], [1, 1, 2, 2, 3, 3]) == [6, 6, 3, 3, 0, 0]
+
+
+def test_debounce_perturbed_start_begins_at_three():
+    assert _run_debounce([3, 3, 4], [5, 5, 5]) == [3, 3, 3]
+
+
+def test_debounce_per_env():
+    st = geo.debounce_progress(None, torch.tensor([2, 5]), torch.tensor([1, 1]), 6)
+    st = geo.debounce_progress(st, torch.tensor([3, 0]), torch.tensor([1, 2]), 6)  # env 1 restarted
+    assert st.stable.tolist() == [2, 0]
