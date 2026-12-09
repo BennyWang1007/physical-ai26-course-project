@@ -18,31 +18,36 @@ Run with any Python that has ``pxr``; the ``usd-core`` package is enough (no Isa
 
 from __future__ import annotations
 
+import importlib.util
 import math
 import sys
 from pathlib import Path
 
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
+# The cup constants live in the task's geometry module, shared with the env cfg and the code policy.
+# Load that one file directly: importing it as ``simulator.tasks.cup_pyramid.geometry`` would run
+# ``simulator/tasks/__init__.py``, which imports Isaac Lab. geometry.py itself needs only the standard library.
+_GEOMETRY_PATH = (
+    Path(__file__).resolve().parents[2] / "packages" / "simulator" / "src" / "simulator" / "tasks" / "cup_pyramid" / "geometry.py"
+)
+_spec = importlib.util.spec_from_file_location("_cup_pyramid_geometry", _GEOMETRY_PATH)
+geometry = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = geometry  # dataclasses look the module up while building the classes
+_spec.loader.exec_module(geometry)
+
 # Geometry (m) and physics. Base Ø 5.6 cm fits the Franka gripper (8 cm max opening).
-HEIGHT = 0.095
-R_MOUTH = 0.0375
-R_BASE = 0.028
-WALL = 0.002
-BASE_T = 0.002
-MASS = 0.06  # kg
-CENTER_OF_MASS_Z = 0.048  # a hollow cup's centre of mass; the solid hull alone would put it lower
-MU_STATIC, MU_DYNAMIC = 0.8, 0.6
+HEIGHT = geometry.CUP_HEIGHT
+R_MOUTH = geometry.CUP_R_MOUTH
+R_BASE = geometry.CUP_R_BASE
+WALL = geometry.CUP_WALL
+BASE_T = geometry.CUP_BASE_T
+MASS = geometry.CUP_MASS  # kg
+CENTER_OF_MASS_Z = geometry.CUP_CENTER_OF_MASS_Z  # a hollow cup's centre of mass; the solid hull alone would put it lower
+MU_STATIC, MU_DYNAMIC = geometry.CUP_MU_STATIC, geometry.CUP_MU_DYNAMIC
 N_VIS, N_COL = 64, 32  # 2 * N_COL + 2 hull points stays under PhysX's 64-vertex hull limit
 
-COLORS = {
-    "red": (0.80, 0.05, 0.05),
-    "orange": (0.95, 0.40, 0.02),
-    "yellow": (0.95, 0.80, 0.05),
-    "green": (0.05, 0.60, 0.15),
-    "blue": (0.05, 0.25, 0.85),
-    "purple": (0.45, 0.10, 0.70),
-}
+COLORS = geometry.CUP_COLORS
 
 
 def r_outer(z: float) -> float:

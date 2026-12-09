@@ -77,6 +77,7 @@ TASK_REGISTRY = {
     "HCIS-ToyBlocksCollection-SingleArm-v0": (ToyBlocksCollectionStateMachine, "keyboard"),
     "HCIS-CutleryArrangement-SingleArm-v0": (CutleryArrangementStateMachine, "keyboard"),
     "HCIS-CupPyramid-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # code policy (Advanced Level)
+    "HCIS-CupPyramid3-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # same code policy, three cups
 }
 
 class RateLimiter:

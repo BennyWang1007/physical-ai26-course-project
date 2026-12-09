@@ -6,10 +6,10 @@ lighting and the object color; a further factor is appended here.
 
 Every tracked object gets its own dataset column ``object_position.<name>``:
 float32 ``(3,)`` = ``[x, y, z]``, position relative to the env origin, metres.
-Orientation is not recorded: the tasks randomize only object positions and keep
-each object's start rotation fixed (a random rotation can tip an object off the
+Orientation is not recorded by default: the tasks randomize only object positions and
+keep each object's start rotation fixed (a random rotation can tip an object off the
 table, and the reset has to be retried), so the orientation carries no
-information about coverage.
+information about coverage. A task can still add it through the opt-in hooks below.
 
 The ``object_position.`` prefix is deliberate. LeRobot turns every ``observation.*``
 key and every ``action*`` key into a policy input/output
@@ -26,6 +26,13 @@ read from the scene in ``scene_frame`` below, like the lighting
 (``lighting.<light>``) and the object colors (``object_color.<name>``,
 ``scene_factors.py``). The recorder also writes each episode's own task text
 (``task_text``), which names the object colors.
+
+Task-specific columns (opt-in): an env cfg may define two methods,
+``extra_factor_features(self) -> dict`` (LeRobot feature specs, added to the
+dataset features) and ``extra_factor_frame(self, env, env_id) -> dict[str, np.ndarray]``
+(their values, added to every frame of ``env_id``). Cfgs without them record
+exactly the columns above. The cup pyramid tasks use them for ``factor.*``
+columns and ``object_orientation.<name>`` (``tasks/cup_pyramid/cup_pyramid_env_cfg.py``).
 
 Record with ``LeRobotRecorderManager`` from this module, not leisaac's original
 class, which writes no verification columns and records env 0 only. This one
@@ -128,6 +135,8 @@ def _make_recorder_manager_class():
             self._color_names = list(getattr(env.cfg, "object_references", {}))
             base_build = leisaac_recorder.build_feature_from_env
             light_names, color_names = self._light_names, self._color_names
+            # Opt-in task hook (see the module docstring); absent on the Entry Level cfgs.
+            extra_features = env.cfg.extra_factor_features() if hasattr(env.cfg, "extra_factor_features") else {}
 
             def build_with_factors(env, dataset_cfg):
                 features = base_build(env, dataset_cfg)
@@ -135,6 +144,7 @@ def _make_recorder_manager_class():
                 features.update(lighting_features(light_names))
                 features.update(object_color_features(color_names))
                 # Append the feature specs of further verification factors here.
+                features.update(extra_features)
                 return features
 
             leisaac_recorder.build_feature_from_env = build_with_factors
@@ -161,6 +171,8 @@ def _make_recorder_manager_class():
                 frame.update(scene_frame(env, self._light_names, self._color_names, env_id))
                 if hasattr(env.cfg, "task_text"):
                     frame["task"] = env.cfg.task_text(env, env_id)
+                if hasattr(env.cfg, "extra_factor_frame"):
+                    frame.update(env.cfg.extra_factor_frame(env, env_id))
                 self._buffers.add_frame(env_id, frame)
                 self._episodes[env_id]._data.clear()
 

@@ -1,12 +1,13 @@
-"""HCIS-CupPyramid-SingleArm-v0: build a 3-2-1 speed-stacking pyramid from six scattered cups.
+"""Cup pyramid tasks: stack scattered speed-stacking cups into a pyramid, mouth down.
 
-Six procedurally generated cups (``scripts/assets/make_speed_cups.py``) start mouth-down at random,
-well separated spots on the kitchen counter. The robot must stack them into a pyramid: three cups in a
-row on the counter, two cups each straddling a pair of neighbouring bottom cups, and one cup on top.
-Which colour ends up where does not matter.
+* ``HCIS-CupPyramid-SingleArm-v0`` (:class:`CupPyramidEnvCfg`): six cups -> a 3-2-1 pyramid.
+* ``HCIS-CupPyramid3-SingleArm-v0`` (:class:`CupPyramid3EnvCfg`): three cups -> a 2-1 pyramid (the
+  smaller rung of the scope ladder; same scene, camera, light and text mechanism).
 
-Each cup's root is the centre of its mouth, so a cup at pyramid level ``k`` has its root at
-``TABLE_Z + k * CUP_HEIGHT``.
+The cups (``scripts/assets/make_speed_cups.py``) start mouth down at random, well separated places on
+the kitchen counter: uniformly over a U-shaped region around the pyramid site, with a fixed rotation.
+Which colour ends up where does not matter. The geometry (slots, regions, tolerances) lives in
+``geometry.py``, the Isaac Lab terms (success, resets) in ``mdp.py``.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from __future__ import annotations
 import math
 
 import isaaclab.sim as sim_utils
-import isaaclab.utils.math as math_utils
+import numpy as np
 import torch
 from isaaclab.assets import AssetBaseCfg, RigidObjectCfg
 from isaaclab.managers import EventTermCfg as EventTerm
@@ -34,51 +35,59 @@ from simulator.tasks.template.single_arm_franka_cfg import (
 )
 from simulator.utils.domain_randomization import choose_object_reference_forms, randomize_light_conditions
 
+from .geometry import (
+    CUP_HEIGHT,
+    CUP_MASS,
+    CUP_NAMES_3,
+    CUP_NAMES_6,
+    DEFAULT_TOLERANCES,
+    MIN_CUP_SEPARATION,
+    PYRAMID_CENTER,
+    PYRAMID_SPACING,
+    SPAWN_Z,
+    TABLE_Z,
+    TRAIN_REGIONS,
+    fallback_points,
+)
+from .mdp import filled_slots, pyramid_settled, reset_cups_scatter
+
 CUPS_ROOT = ASSETS_ROOT / "objects" / "speed_cups"
+CUP_NAMES = CUP_NAMES_6
 
-# --- Geometry shared with the code policy (simulator.datagen.state_machine.cup_pyramid) -------------
-TABLE_Z = 0.875  # kitchen counter top (world z)
-CUP_HEIGHT = 0.095  # cup height; also the rise of one pyramid level
-CUP_R_MOUTH = 0.0375
-CUP_R_BASE = 0.028
-PYRAMID_CENTER = (9.0, 6.40)  # env-local xy of the middle bottom cup; the row runs along x
-PYRAMID_SPACING = 0.079  # centre distance of neighbouring bottom cups (7.5 cm mouth + 4 mm gap)
-CUP_NAMES = ("cup_red", "cup_orange", "cup_yellow", "cup_green", "cup_blue", "cup_purple")
+__all__ = [
+    "CUP_HEIGHT",
+    "CUP_NAMES",
+    "PYRAMID_CENTER",
+    "PYRAMID_SPACING",
+    "SUCCESS_PARAMS",
+    "TABLE_Z",
+    "CupPyramid3EnvCfg",
+    "CupPyramidEnvCfg",
+]
 
-# Start spots (env-local xy). Each reset puts the six cups on six of these ten spots, in random order,
-# with +-SCATTER_JITTER m of noise. The spots are 12 cm apart (>= 9 cm between cup centres after the jitter,
-# more than the 7.5 cm mouth) and stay clear of the pyramid
-# site (x 8.88-9.12, y 6.36-6.44): a back row along the backsplash and two spots on each side.
-SCATTER_SPOTS = (
-    (8.70, 6.60), (8.82, 6.60), (8.94, 6.60), (9.06, 6.60), (9.18, 6.60), (9.30, 6.60),
-    (8.70, 6.32), (8.70, 6.45), (9.30, 6.32), (9.30, 6.45),
-)  # fmt: skip
-SCATTER_JITTER = 0.015
-SPAWN_Z = TABLE_Z + 0.002
 
-# Success tolerances.
-SUCCESS_PARAMS = {
-    "cup_names": list(CUP_NAMES),
-    "table_z": TABLE_Z,
-    "cup_height": CUP_HEIGHT,
-    "spacing_range": (0.072, 0.095),
-    "xy_tolerance": 0.015,
-    "z_tolerance": 0.012,
-    "min_upright_cos": math.cos(math.radians(15.0)),
-    "max_speed": 0.05,
-    "min_finger_opening": 0.03,
-}
+def success_params(cup_names, layout: str) -> dict:
+    """Parameters of the success term (``mdp.pyramid_settled``) and of ``mdp.pyramid_built``."""
+    return {"cup_names": list(cup_names), "layout": layout, "tolerances": DEFAULT_TOLERANCES.as_dict()}
+
+
+SUCCESS_PARAMS = success_params(CUP_NAMES_6, "pyramid6")
 
 
 def _cup_cfg(color: str, spot: tuple[float, float]) -> RigidObjectCfg:
+    # The init pose only matters before the first reset; the reset event then scatters the cups.
     return RigidObjectCfg(
         prim_path=f"{{ENV_REGEX_NS}}/Scene/cup_{color}",
         spawn=sim_utils.UsdFileCfg(
             usd_path=str(CUPS_ROOT / f"cup_{color}.usda"),
-            mass_props=MassPropertiesCfg(mass=0.06),
+            mass_props=MassPropertiesCfg(mass=CUP_MASS),
         ),
         init_state=RigidObjectCfg.InitialStateCfg(pos=(spot[0], spot[1], SPAWN_Z), rot=(1.0, 0.0, 0.0, 0.0)),
     )
+
+
+_SPOTS_6 = fallback_points(TRAIN_REGIONS[0], 6)
+_SPOTS_3 = fallback_points(TRAIN_REGIONS[0], 3)
 
 
 @configclass
@@ -88,136 +97,57 @@ class CupPyramidSceneCfg(SingleArmFrankaTaskSceneCfg):
     scene: AssetBaseCfg = KITCHEN_CFG.replace(prim_path="{ENV_REGEX_NS}/Scene")
     rect_light: AssetBaseCfg = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Scene/RectLight")
 
-    cup_red: RigidObjectCfg = _cup_cfg("red", SCATTER_SPOTS[0])
-    cup_orange: RigidObjectCfg = _cup_cfg("orange", SCATTER_SPOTS[1])
-    cup_yellow: RigidObjectCfg = _cup_cfg("yellow", SCATTER_SPOTS[2])
-    cup_green: RigidObjectCfg = _cup_cfg("green", SCATTER_SPOTS[3])
-    cup_blue: RigidObjectCfg = _cup_cfg("blue", SCATTER_SPOTS[4])
-    cup_purple: RigidObjectCfg = _cup_cfg("purple", SCATTER_SPOTS[5])
+    cup_red: RigidObjectCfg = _cup_cfg("red", _SPOTS_6[0])
+    cup_orange: RigidObjectCfg = _cup_cfg("orange", _SPOTS_6[1])
+    cup_yellow: RigidObjectCfg = _cup_cfg("yellow", _SPOTS_6[2])
+    cup_green: RigidObjectCfg = _cup_cfg("green", _SPOTS_6[3])
+    cup_blue: RigidObjectCfg = _cup_cfg("blue", _SPOTS_6[4])
+    cup_purple: RigidObjectCfg = _cup_cfg("purple", _SPOTS_6[5])
 
 
-# --- Reset: scatter the cups ---------------------------------------------------------------------------
+@configclass
+class CupPyramid3SceneCfg(SingleArmFrankaTaskSceneCfg):
+    """Kitchen scene with three speed-stacking cups (red, green, blue)."""
+
+    scene: AssetBaseCfg = KITCHEN_CFG.replace(prim_path="{ENV_REGEX_NS}/Scene")
+    rect_light: AssetBaseCfg = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Scene/RectLight")
+
+    cup_red: RigidObjectCfg = _cup_cfg("red", _SPOTS_3[0])
+    cup_green: RigidObjectCfg = _cup_cfg("green", _SPOTS_3[1])
+    cup_blue: RigidObjectCfg = _cup_cfg("blue", _SPOTS_3[2])
 
 
-def reset_cups_scattered(
-    env,
-    env_ids,
-    cup_names: list[str],
-    spots: list[tuple[float, float]],
-    jitter: float,
-    z: float,
-) -> None:
-    """Put the cups mouth-down on a random choice of ``spots`` (random order, +-``jitter`` m).
-
-    The rotation is fixed (identity, mouth down): only the xy positions are random.
-    """
-    if env_ids is None:
-        env_ids = torch.arange(env.num_envs, device=env.device)
-    device = env.device
-    num = len(env_ids)
-    spots_t = torch.tensor(spots, dtype=torch.float32, device=device)
-    choice = torch.argsort(torch.rand(num, len(spots), device=device), dim=1)[:, : len(cup_names)]
-    xy = spots_t[choice] + (torch.rand(num, len(cup_names), 2, device=device) * 2.0 - 1.0) * jitter
-    rot = torch.zeros(num, 4, device=device)
-    rot[:, 0] = 1.0  # (w, x, y, z) identity
-    for i, name in enumerate(cup_names):
-        asset = env.scene[name]
-        pos = torch.stack([xy[:, i, 0], xy[:, i, 1], torch.full((num,), z, device=device)], dim=-1)
-        pos = pos + env.scene.env_origins[env_ids]
-        asset.write_root_pose_to_sim(torch.cat([pos, rot], dim=-1), env_ids=env_ids)
-        asset.write_root_velocity_to_sim(torch.zeros(num, 6, device=device), env_ids=env_ids)
-
-
-def scatter_cups(cup_names: list[str], spots, jitter: float, z: float) -> EventTerm:
+def scatter_cups(
+    cup_names: list[str], regions, min_separation: float, z: float, seed_offset: int = 0
+) -> EventTerm:
+    """Reset event: cups uniformly over ``regions`` (``mdp.reset_cups_scatter``)."""
     return EventTerm(
-        func=reset_cups_scattered,
+        func=reset_cups_scatter,
         mode="reset",
-        params={"cup_names": cup_names, "spots": [tuple(s) for s in spots], "jitter": jitter, "z": z},
+        params={
+            "cup_names": list(cup_names),
+            "regions": tuple(tuple(r) for r in regions),
+            "min_separation": min_separation,
+            "z": z,
+            "seed_offset": int(seed_offset),
+        },
     )
-
-
-# --- Success: a settled 3-2-1 pyramid, colours ignored ----------------------------------------------------
-
-
-def _pyramid_ok(pos: torch.Tensor, level: torch.Tensor, spacing_range, xy_tol: float) -> bool:
-    """Geometry check for one env. ``pos`` (6,3) env-local roots, ``level`` (6,) integer levels."""
-    bottom = pos[level == 0, :2]
-    middle = pos[level == 1, :2]
-    top = pos[level == 2, :2]
-    if bottom.shape[0] != 3 or middle.shape[0] != 2 or top.shape[0] != 1:
-        return False
-    # Order the bottom row: the farthest pair are the two ends.
-    d = torch.cdist(bottom, bottom)
-    i, j = divmod(int(torch.argmax(d)), 3)
-    k = 3 - i - j
-    left, centre, right = bottom[i], bottom[k], bottom[j]
-    d1, d2, d13 = torch.dist(left, centre), torch.dist(centre, right), torch.dist(left, right)
-    lo, hi = spacing_range
-    if not (lo <= d1 <= hi and lo <= d2 <= hi):
-        return False
-    if d1 + d2 - d13 > 0.01:  # not in a line
-        return False
-    mid_a, mid_b = (left + centre) / 2.0, (centre + right) / 2.0
-    fit1 = torch.dist(middle[0], mid_a) <= xy_tol and torch.dist(middle[1], mid_b) <= xy_tol
-    fit2 = torch.dist(middle[0], mid_b) <= xy_tol and torch.dist(middle[1], mid_a) <= xy_tol
-    if not (fit1 or fit2):
-        return False
-    return bool(torch.dist(top[0], (middle[0] + middle[1]) / 2.0) <= xy_tol)
-
-
-def pyramid_built(
-    env,
-    cup_names: list[str],
-    table_z: float,
-    cup_height: float,
-    spacing_range: tuple[float, float],
-    xy_tolerance: float,
-    z_tolerance: float,
-    min_upright_cos: float,
-    max_speed: float,
-    min_finger_opening: float,
-) -> torch.Tensor:
-    """(num_envs,) bool: the cups form a settled 3-2-1 pyramid and the gripper has let go.
-
-    * every cup is upright (mouth down, tilt < acos(min_upright_cos)) and rests at a pyramid level:
-      its root within ``z_tolerance`` of ``table_z + k * cup_height`` for k = 0, 1, 2;
-    * three cups at level 0 in a row, neighbours ``spacing_range`` apart; two cups at level 1, each within
-      ``xy_tolerance`` of the midpoint of a neighbouring bottom pair; one cup at level 2 within
-      ``xy_tolerance`` of the midpoint of the two level-1 cups;
-    * every cup moves slower than ``max_speed`` m/s and both fingers are open by ``min_finger_opening``.
-    Which cup is where does not matter.
-    """
-    origins = env.scene.env_origins
-    pos = torch.stack([env.scene[n].data.root_pos_w for n in cup_names], dim=1) - origins[:, None, :]
-    rot = torch.stack([env.scene[n].data.root_quat_w for n in cup_names], dim=1)
-    vel = torch.stack([env.scene[n].data.root_lin_vel_w for n in cup_names], dim=1)
-    num_envs, num_cups = pos.shape[:2]
-
-    up = torch.zeros(num_envs * num_cups, 3, device=pos.device, dtype=pos.dtype)
-    up[:, 2] = 1.0
-    up_w = math_utils.quat_apply(rot.reshape(-1, 4), up).reshape(num_envs, num_cups, 3)
-    upright = (up_w[..., 2] >= min_upright_cos).all(dim=1)
-
-    height = (pos[..., 2] - table_z) / cup_height
-    level = torch.round(height)
-    on_level = ((pos[..., 2] - (table_z + level * cup_height)).abs() <= z_tolerance).all(dim=1)
-    settled = (torch.linalg.norm(vel, dim=-1) <= max_speed).all(dim=1)
-
-    robot = env.scene["robot"]
-    finger_ids = [i for i, n in enumerate(robot.data.joint_names) if "finger" in n]
-    fingers = robot.data.joint_pos[:, finger_ids]
-    released = (fingers >= min_finger_opening).all(dim=1)
-
-    candidate = upright & on_level & settled & released
-    result = torch.zeros(num_envs, dtype=torch.bool, device=pos.device)
-    for e in torch.nonzero(candidate).flatten().tolist():
-        result[e] = _pyramid_ok(pos[e], level[e].long(), spacing_range, xy_tolerance)
-    return result
 
 
 @configclass
 class TerminationsCfg(SingleArmFrankaTerminationsCfg):
-    success = DoneTerm(func=pyramid_built, params=SUCCESS_PARAMS)
+    # Replaced in CupPyramidEnvCfg.__post_init__ with the cups and layout of the task.
+    success = DoneTerm(func=pyramid_settled, params=SUCCESS_PARAMS)
+
+
+_OBJECT_REFERENCES = {
+    "cup_red": {"name": "red cup", "color": "red object"},
+    "cup_orange": {"name": "orange cup", "color": "orange object"},
+    "cup_yellow": {"name": "yellow cup", "color": "yellow object"},
+    "cup_green": {"name": "green cup", "color": "green object"},
+    "cup_blue": {"name": "blue cup", "color": "blue object"},
+    "cup_purple": {"name": "purple cup", "color": "purple object"},
+}
 
 
 @configclass
@@ -228,25 +158,32 @@ class CupPyramidEnvCfg(SingleArmFrankaTaskEnvCfg):
     observations: SingleArmFrankaObservationsCfg = SingleArmFrankaObservationsCfg()
     terminations: TerminationsCfg = TerminationsCfg()
     task_description: str = "stack the six cups into a 3-2-1 pyramid."
-    tracked_object_names: list[str] = ["cup_red", "cup_orange", "cup_yellow", "cup_green", "cup_blue", "cup_purple"]
+    tracked_object_names: list[str] = list(CUP_NAMES_6)
     recorded_light_names: list[str] = ["rect_light"]
-    object_references: dict[str, dict[str, str]] = {
-        "cup_red": {"name": "red cup", "color": "red object"},
-        "cup_orange": {"name": "orange cup", "color": "orange object"},
-        "cup_yellow": {"name": "yellow cup", "color": "yellow object"},
-        "cup_green": {"name": "green cup", "color": "green object"},
-        "cup_blue": {"name": "blue cup", "color": "blue object"},
-        "cup_purple": {"name": "purple cup", "color": "purple object"},
-    }
-    reference_weights: dict[str, float] = {"name": 0.99, "color": 0.01}
+    object_references: dict[str, dict[str, str]] = dict(_OBJECT_REFERENCES)
+    # Name and colour phrases equally often, in training as in evaluation.
+    reference_weights: dict[str, float] = {"name": 0.5, "color": 0.5}
     task_description_template: str = (
         "stack the {cup_red}, {cup_orange}, {cup_yellow}, {cup_green}, {cup_blue} and {cup_purple}"
         " into a 3-2-1 pyramid."
     )
 
+    layout_name: str = "pyramid6"
+    """Key of ``geometry.LAYOUTS``: the slots the success check, the code policy and the step index use."""
+    num_task_steps: int = 6
+    """One step per slot; ``factor.step_index`` runs from 1 to this."""
+    scatter_regions: tuple[tuple[float, float, float, float], ...] = TRAIN_REGIONS
+    """Start region of the cup centres (rectangles, env-local). Eval cfgs override it."""
+    min_cup_separation: float = MIN_CUP_SEPARATION
+    episode_seed_offset: int = 0
+    """Added to every episode seed (``geometry.episode_seed``). 0 for recording; the eval cfgs use
+    ``geometry.EVAL_SEED_OFFSET`` so their start states never repeat a training start, whatever ``--seed``."""
+    light_intensity_range: tuple[float, float] = (4500.0, 5500.0)
+    light_color_temperature_range: tuple[float, float] = (5300.0, 5900.0)
+
     def __post_init__(self) -> None:
         super().__post_init__()
-        self.episode_length_s = 130  # six pick-and-place cycles
+        self.episode_length_s = 130  # six pick-and-place cycles (the code policy needs about 75 s)
 
         self.viewer.eye = (0.8, 0.87, 0.67)
         self.viewer.lookat = (0.4, -1.3, -0.2)
@@ -274,17 +211,114 @@ class CupPyramidEnvCfg(SingleArmFrankaTaskEnvCfg):
 
         parse_usd_and_create_subassets(KITCHEN_USD_PATH, self)
 
+        self.terminations.success = DoneTerm(
+            func=pyramid_settled, params=success_params(self.tracked_object_names, self.layout_name)
+        )
         domain_randomization(
             self,
             random_options=[
-                scatter_cups(list(CUP_NAMES), SCATTER_SPOTS, SCATTER_JITTER, SPAWN_Z),
+                self.cup_reset_event(),
                 randomize_light_conditions(
                     "rect_light",
-                    intensity_range=(4500.0, 5500.0),
+                    intensity_range=tuple(self.light_intensity_range),
                     color_variation=0.0,
                     textures=[],
-                    color_temperature_range=(5300.0, 5900.0),
+                    color_temperature_range=tuple(self.light_color_temperature_range),
                 ),
                 choose_object_reference_forms(self.reference_weights),
             ],
         )
+
+    def cup_reset_event(self) -> EventTerm:
+        """The reset event that places the cups; the perturbed-start eval cfg overrides it."""
+        return scatter_cups(
+            self.tracked_object_names,
+            self.scatter_regions,
+            self.min_cup_separation,
+            SPAWN_Z,
+            self.episode_seed_offset,
+        )
+
+    # --- Hooks read by simulator.utils.lerobot_recorder (generic: any cfg may define them) ---------------
+
+    progress_hold_steps: int = 6
+    """Debounce of :meth:`task_progress`: a new slot count is taken once it has held this many steps (0.1 s).
+
+    The raw count flickers for a frame or two while a cup lands or another cup touches it (its speed briefly
+    exceeds the success term's ``max_speed``); without the debounce ``factor.step_index`` would jump back and
+    forth, and a step would seem to start several times.
+    """
+
+    def raw_task_progress(self, env) -> torch.Tensor:
+        """(num_envs,) long: slots filled at this instant (``geometry.slots_filled``), whatever the build order."""
+        filled, _ = filled_slots(env, self.tracked_object_names, self.layout_name)
+        return filled.sum(dim=1)
+
+    def task_progress(self, env) -> torch.Tensor:
+        """(num_envs,) long: slots filled, debounced (see ``progress_hold_steps``); updated at most once per step.
+
+        Right after a reset (episode step <= 1) the count is taken as is, so a perturbed start begins at 3.
+        """
+        raw = self.raw_task_progress(env).to(torch.long)
+        state = getattr(env, "_cup_pyramid_progress", None)
+        if state is None or state["stable"].shape != raw.shape:
+            state = {"stable": raw.clone(), "cand": raw.clone(), "count": torch.zeros_like(raw), "step": -1}
+            env._cup_pyramid_progress = state
+        step = int(getattr(env, "common_step_counter", 0))
+        if state["step"] != step:  # once per env step, however often the hooks ask
+            state["step"] = step
+            same = raw == state["cand"]
+            state["count"] = torch.where(same, state["count"] + 1, torch.ones_like(raw))
+            state["cand"] = raw
+            take = state["count"] >= self.progress_hold_steps
+            fresh = env.episode_length_buf.to(raw.device) <= 1
+            state["stable"] = torch.where(take | fresh, raw, state["stable"])
+        return state["stable"].clone()
+
+    def episode_seed(self, env, env_id: int) -> int:
+        """Seed of the episode running in ``env_id`` (see ``mdp.py``); -1 before the first reset."""
+        seeds = getattr(env, "cup_pyramid_episode_seed", None)
+        return -1 if seeds is None else int(seeds[env_id])
+
+    def extra_factor_features(self) -> dict[str, dict]:
+        """Extra dataset columns. None has an ``observation.`` / ``action`` prefix, so policies ignore them."""
+        features = {
+            "factor.step_index": {"dtype": "float32", "shape": (1,), "names": ["step"]},
+            "factor.slots_filled": {"dtype": "float32", "shape": (1,), "names": ["slots"]},
+            # int64 (1,) works with the LeRobot 0.4.4 / numpy 1.26 of .venv-sim (checked by a save/load round
+            # trip); float64 would lose precision for seeds above 2**53.
+            "factor.episode_seed": {"dtype": "int64", "shape": (1,), "names": ["seed"]},
+        }
+        for name in self.tracked_object_names:
+            features[f"object_orientation.{name}"] = {"dtype": "float32", "shape": (4,), "names": ["w", "x", "y", "z"]}
+        return features
+
+    def extra_factor_frame(self, env, env_id: int) -> dict[str, np.ndarray]:
+        """Values of :meth:`extra_factor_features` for ``env_id`` now."""
+        n = int(self.task_progress(env)[env_id])
+        frame = {
+            "factor.step_index": np.array([min(n + 1, self.num_task_steps)], dtype=np.float32),
+            "factor.slots_filled": np.array([n], dtype=np.float32),
+            "factor.episode_seed": np.array([self.episode_seed(env, env_id)], dtype=np.int64),
+        }
+        for name in self.tracked_object_names:  # world quaternion (w, x, y, z); env origins carry no rotation
+            quat = env.scene[name].data.root_quat_w[env_id]
+            frame[f"object_orientation.{name}"] = quat.detach().cpu().numpy().astype(np.float32)
+        return frame
+
+
+@configclass
+class CupPyramid3EnvCfg(CupPyramidEnvCfg):
+    """Three scattered cups (red, green, blue) -> a 2-1 pyramid."""
+
+    scene: CupPyramid3SceneCfg = CupPyramid3SceneCfg(env_spacing=15.0)
+    task_description: str = "stack the three cups into a 2-1 pyramid."
+    tracked_object_names: list[str] = list(CUP_NAMES_3)
+    object_references: dict[str, dict[str, str]] = {name: _OBJECT_REFERENCES[name] for name in CUP_NAMES_3}
+    task_description_template: str = "stack the {cup_red}, {cup_green} and {cup_blue} into a 2-1 pyramid."
+    layout_name: str = "pyramid3"
+    num_task_steps: int = 3
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.episode_length_s = 70  # three pick-and-place cycles

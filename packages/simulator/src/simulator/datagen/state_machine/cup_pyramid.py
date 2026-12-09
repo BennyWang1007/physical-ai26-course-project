@@ -1,4 +1,4 @@
-"""Code policy for HCIS-CupPyramid-SingleArm-v0: stack six scattered cups into a 3-2-1 pyramid.
+"""Code policy for the cup pyramid tasks: stack scattered cups into a 3-2-1 (six cups) or 2-1 (three cups) pyramid.
 
 The policy is written as a short program over a small primitive API, in the spirit of Code as Policies,
 with no language model at run time:
@@ -6,8 +6,10 @@ with no language model at run time:
 * perception: :meth:`get_cup_poses` reads the cup poses from the simulator;
 * motion: :meth:`move_to`, :meth:`hold`, :meth:`pick` and :meth:`place_at` are Python generators that
   yield one end-effector command (hand position, gripper) per control step;
-* the program (:meth:`program`) plans the six pyramid slots, picks the nearest free cup for each slot,
-  and places the upper cups at the measured midpoint of the cups that carry them.
+* the program (:meth:`program`) fills the slots of the task's layout (``geometry.LAYOUTS``, chosen by
+  ``env.cfg.layout_name``) in slot order, picks the nearest free cup for each slot, and places the upper
+  cups at the measured midpoint of the cups that carry them. Slots that are already filled when the
+  program starts (perturbed-start evaluation) are kept and built upon.
 
 Each yielded hand target goes through the same damped-least-squares IK as the Entry Level state
 machines (inherited from :class:`CupStackingStateMachine`), so the recorded actions are the 8-D
@@ -15,7 +17,12 @@ joint-position + gripper actions of the rollout contract. The hand always points
 closing along world y, i.e. across the pyramid row, so open fingers never touch a neighbouring cup.
 
 The policy runs one env (``--num_envs 1``): every primitive waits for the arm to converge, so envs would
-drift out of step. An episode is aborted (and not saved) when a placement misses or a cup tips over.
+drift out of step. An episode is aborted (and not saved) when a placement misses, a cup tips over, or the
+finished pyramid does not stay put, released, for the success term's settle time within 3 s.
+
+All randomness of an episode (the wrist yaw jitter) comes from a private generator seeded with the
+episode seed of the reset (``env.cup_pyramid_episode_seed``), so a run with the same ``--seed`` repeats
+the same episodes.
 """
 
 from __future__ import annotations
@@ -28,15 +35,17 @@ import torch
 from isaaclab.utils.math import quat_apply, quat_from_euler_xyz
 
 from simulator.datagen.state_machine.cup_stacking import CupStackingStateMachine
-from simulator.tasks.cup_pyramid.cup_pyramid_env_cfg import (
+from simulator.tasks.cup_pyramid.cup_pyramid_env_cfg import success_params
+from simulator.tasks.cup_pyramid.geometry import (
     CUP_HEIGHT,
-    CUP_NAMES,
-    PYRAMID_CENTER,
-    PYRAMID_SPACING,
-    SUCCESS_PARAMS,
+    DEFAULT_TOLERANCES,
+    LAYOUTS,
     TABLE_Z,
-    pyramid_built,
+    Slot,
+    make_generator,
+    settle_steps,
 )
+from simulator.tasks.cup_pyramid.mdp import filled_slots, pyramid_built
 
 OPEN, CLOSE = 1.0, -1.0
 
@@ -64,15 +73,18 @@ _FINE = 0.0015
 _TOL = 0.004  # convergence tolerance of a move (m)
 _LOOSE = 0.015  # tolerance for pass-through waypoints (lift / travel), so they don't wait to converge
 _MAX_SETTLE_STEPS = 90
+_FINAL_SETTLE_TIMEOUT_S = 3.0  # the finished pyramid must pass the settle check within this time
 
 _YAW_JITTER = 0.12  # rad, drawn once per episode for diversity
+# XOR-ed into the episode seed so the jitter stream is not the same stream the reset drew the start state from.
+_YAW_SEED_SALT = 0x5EED_CAFE
 _MAX_PLACE_ERROR = 0.012  # m, xy error that aborts the episode
 _MAX_TILT_COS = math.cos(math.radians(30.0))
-_MAX_EPISODE_STEPS = 7200
+_MAX_EPISODE_STEPS = 7200  # also capped at the task's episode length (4200 steps for the three-cup task)
 
 
 class CupPyramidCodePolicy(CupStackingStateMachine):
-    """Programmatic pick-and-place policy that builds the 3-2-1 cup pyramid."""
+    """Programmatic pick-and-place policy that builds the cup pyramid of the task's layout."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -84,9 +96,14 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         self._steps = 0
         self._finished = False
         self._failed = False
-        self._built = False  # all six cups placed; only the back-off remains
+        self._built = False  # all cups placed; only the back-off and the settle check remain
+        self._success = False  # the settle check passed
         self.fail_reason = ""
         self.in_hand: str | None = None
+        self._cups: list[str] = []
+        self._layout = None
+        self._success_params: dict = {}
+        self._budget = _MAX_EPISODE_STEPS
 
     # ------------------------------------------------------------------ StateMachineBase interface
     def setup(self, env) -> None:
@@ -94,6 +111,12 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
             raise ValueError("CupPyramidCodePolicy runs one env at a time; use --num_envs 1.")
         super().setup(env)
         self._env = env
+        self._cups = list(env.cfg.tracked_object_names)
+        self._layout = LAYOUTS[getattr(env.cfg, "layout_name", "pyramid6")]
+        if len(self._cups) != self._layout.num_slots:
+            raise ValueError(f"{len(self._cups)} cups for the {self._layout.num_slots}-slot layout {self._layout.name}.")
+        self._success_params = success_params(self._cups, self._layout.name)
+        self._budget = min(_MAX_EPISODE_STEPS, int(env.max_episode_length))
 
     def reset(self) -> None:
         super().reset()
@@ -105,6 +128,7 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         self._finished = False
         self._failed = False
         self._built = False
+        self._success = False
         self.fail_reason = ""
         self.in_hand = None
 
@@ -124,7 +148,7 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         robot.write_joint_damping_to_sim(damping=_ARM_DAMPING)
         if self._program is None:
             self._cmd_pos = self._ee_pos_w(robot)[0].clone()
-            self._yaw = self._choose_yaw(robot)
+            self._yaw = self._choose_yaw(env)
             self._program = self.program(env)
         if not self._finished and not self._failed:
             try:
@@ -139,13 +163,12 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         self._steps += 1
         if self._finished or self._failed:
             self._episode_done = True
-        elif self._steps >= _MAX_EPISODE_STEPS and not self._built:
+        elif self._steps >= self._budget and not self._built:
             self._fail("step budget exhausted")
 
     def success_mask(self, env) -> torch.Tensor:
-        if self._failed:
-            return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
-        return pyramid_built(env, **SUCCESS_PARAMS)
+        """The result of the program's final settle check (the success term's rule); False after an abort."""
+        return torch.full((env.num_envs,), self._success and not self._failed, dtype=torch.bool, device=env.device)
 
     def check_success(self, env) -> bool:
         return bool(self.success_mask(env).all().item())
@@ -154,7 +177,7 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
     def get_cup_poses(self, env, with_tilt: bool = False) -> dict:
         """World positions of all cups ({name: (3,) tensor}); with ``with_tilt`` also the z of each cup's axis."""
         poses = {}
-        for name in CUP_NAMES:
+        for name in self._cups:
             data = env.scene[name].data
             pos = data.root_pos_w[0].clone()
             if with_tilt:
@@ -255,64 +278,78 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
     def program(self, env):
         origin = env.scene.env_origins[0]
         dev, dt = origin.device, origin.dtype
-        cx, cy = PYRAMID_CENTER
-        s = PYRAMID_SPACING
-        free = list(CUP_NAMES)
-        placed: dict[str, torch.Tensor] = {}
+        layout = self._layout
 
-        def slot(x, y, level):
-            return torch.tensor([x, y, TABLE_Z + level * CUP_HEIGHT], device=dev, dtype=dt) + origin
+        # Slots that are already filled (perturbed start): keep their cups and continue from there.
+        filled, assignment = filled_slots(env, self._cups, layout.name)
+        in_slot: dict[int, str] = {
+            slot.index: self._cups[int(assignment[0, k])] for k, slot in enumerate(layout.slots) if bool(filled[0, k])
+        }
+        if in_slot:
+            print(f"[code-policy] already in place: {', '.join(f'slot {i}: {c}' for i, c in sorted(in_slot.items()))}")
+        free = [c for c in self._cups if c not in in_slot.values()]
+
+        def measured(index: int) -> torch.Tensor:
+            return self.get_cup_poses(env)[in_slot[index]]
+
+        def target_for(slot: Slot) -> torch.Tensor:
+            if slot.supports:  # upper cup: one level above the measured midpoint of the cups that carry it
+                mid = (measured(slot.supports[0]) + measured(slot.supports[1])) / 2.0
+                return torch.stack([mid[0], mid[1], mid[2] + CUP_HEIGHT])
+            if slot.between is not None:  # bottom centre: between where the two end cups actually are
+                return (measured(slot.between[0]) + measured(slot.between[1])) / 2.0
+            return torch.tensor(slot.nominal, device=dev, dtype=dt) + origin  # bottom end: its nominal slot
 
         def nearest_free(target):
             poses = self.get_cup_poses(env)
             return min(free, key=lambda n: float(torch.linalg.norm(poses[n][:2] - target[:2])))
 
-        def build(target, level):
+        def build(slot: Slot):
+            target = target_for(slot)
             cup = nearest_free(target)
             free.remove(cup)
             offset = yield from self.pick(env, cup)
             if offset is None:
                 return False
-            top = max([TABLE_Z + origin[2].item()] + [float(p[2]) + CUP_HEIGHT for p in placed.values()])
+            # Measure the supports again: in the perturbed start they were dropped 2 mm onto the counter at the
+            # reset and have only settled by now.
+            target = target_for(slot)
+            poses = self.get_cup_poses(env)
+            top = max([TABLE_Z + origin[2].item()] + [float(poses[c][2]) + CUP_HEIGHT for c in in_slot.values()])
             yield from self.place_at(env, cup, target, offset, top)
             got = self.get_cup_poses(env)[cup]
             err = float(torch.linalg.norm(got[:2] - target[:2]))
-            print(f"[code-policy] {cup} -> level {level} at ({float(target[0]):.3f}, {float(target[1]):.3f}), "
+            print(f"[code-policy] slot {slot.index}: {cup} -> level {slot.level} at ({float(target[0]):.3f}, {float(target[1]):.3f}), "
                   f"xy error {err * 100:.2f} cm (dx {float(got[0] - target[0]) * 100:+.2f}, "
                   f"dy {float(got[1] - target[1]) * 100:+.2f}), z {float(got[2]):.3f}, step {self._steps}, q7 {self._q7(env):+.2f}")
             if err > _MAX_PLACE_ERROR or abs(float(got[2] - target[2])) > 0.012:
-                self._fail(f"{cup} landed {err * 100:.1f} cm from its slot (z={float(got[2]):.3f})")
+                self._fail(f"{cup} landed {err * 100:.1f} cm from slot {slot.index} (z={float(got[2]):.3f})")
                 return False
-            placed[cup] = got
+            in_slot[slot.index] = cup
             return True
 
-        # Bottom row: the two end cups at their nominal slots, then the centre cup between where they landed.
-        bottom = []
-        for x in (cx - s, cx + s, None):
-            target = slot(x, cy, 0) if x is not None else (bottom[0] + bottom[1]) / 2.0
-            ok = yield from build(target, 0)
+        # Slot order = build order: bottom ends at their nominal slots, then (six cups) the bottom centre
+        # between them, then each upper cup on the measured midpoint of its two supports.
+        for slot in layout.slots:
+            if slot.index in in_slot:
+                continue
+            ok = yield from build(slot)
             if not ok:
                 return
-            bottom.append(placed[list(placed)[-1]])
-        left, right, centre = bottom
-        # Middle row: on the measured midpoints of the two neighbouring bottom pairs.
-        middle = []
-        for a in (left, right):
-            mid = (a + centre) / 2.0
-            ok = yield from build(torch.stack([mid[0], mid[1], mid[2] + CUP_HEIGHT]), 1)
-            if not ok:
-                return
-            middle.append(placed[list(placed)[-1]])
-        # Top cup.
-        mid = (middle[0] + middle[1]) / 2.0
-        ok = yield from build(torch.stack([mid[0], mid[1], mid[2] + CUP_HEIGHT]), 2)
-        if not ok:
-            return
         self._built = True
-        # Back off towards the robot and let everything come to rest.
+        # Back off towards the robot.
         here = self.hand_pos(env)
         yield from self.move_to(env, (here[0], here[1] - 0.15, here[2] + 0.05), OPEN, speed=_SLOW)
-        yield from self.hold(OPEN, 60)
+        # Settle: finish once the pyramid stands, released, for the success term's settle time in a row.
+        need = settle_steps(DEFAULT_TOLERANCES.settle_time_s, env.step_dt)
+        count = 0
+        for _ in range(math.ceil(_FINAL_SETTLE_TIMEOUT_S / env.step_dt)):
+            yield self._cmd_pos.clone(), OPEN
+            count = count + 1 if bool(pyramid_built(env, **self._success_params)[0]) else 0
+            if count >= need:
+                self._success = True
+                return
+        self._fail(f"the pyramid did not hold still for {DEFAULT_TOLERANCES.settle_time_s:.1f} s within {_FINAL_SETTLE_TIMEOUT_S:.0f} s")
 
     # ------------------------------------------------------------------ helpers
     def _debug(self, env, tag: str, cup: str | None = None) -> None:
@@ -354,14 +391,17 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         self._failed = True
         self.fail_reason = reason
 
-    def _choose_yaw(self, robot) -> float:
+    def _choose_yaw(self, env) -> float:
         """Hand yaw (roll pi, pitch 0) that closes the fingers along world y.
 
         Yaw 0 and pi grasp equally well, but they put joint 7 about pi apart. With the hand pointing down,
         joint 7's axis points along world -z, so a yaw change d moves q7 by -d. Take the base whose predicted q7
         is nearest the middle of the joint range (decided *before* the jitter), so every demo uses the same wrist
         mode and stays clear of the joint limit (from the rest pose: q7 ~ -0.8 rather than ~ +2.4).
+
+        The jitter comes from a generator seeded with the episode seed, not from the global RNG.
         """
+        robot = env.scene["robot"]
         heading = float(self._current_hand_heading_yaw_w(robot)[0])
         names = list(robot.data.joint_names)
         j7 = names.index("panda_joint7")
@@ -372,7 +412,10 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
             return math.atan2(math.sin(a), math.cos(a))
 
         base = min((0.0, math.pi), key=lambda b: abs(q7 - wrap(b - heading) - q7_mid))
-        jitter = float(torch.empty(1).uniform_(-_YAW_JITTER, _YAW_JITTER))
+        seeds = getattr(env, "cup_pyramid_episode_seed", None)
+        seed = int(seeds[0]) if seeds is not None else 0
+        gen = make_generator(seed ^ _YAW_SEED_SALT)
+        jitter = float(torch.empty(1).uniform_(-_YAW_JITTER, _YAW_JITTER, generator=gen))
         return heading + wrap(base - heading) + jitter
 
     def _action(self, env, pos_w: torch.Tensor, grip: float) -> torch.Tensor:
