@@ -54,6 +54,7 @@ in [Getting Started §3](docs/getting_started.md#3-step-0-set-up-the-machine).
 | [LeRobot Training](docs/lerobot_training.md) | Training flags, multi-GPU, checkpoint layout |
 | [Rollout](docs/rollout.md) | Rollout flags, eval files, policy input and output contract |
 | [Adding a New Task](docs/adding_new_task.md) | Writing and registering a self-defined task |
+| [Advanced Level: Cup Pyramid](docs/cup_pyramid.md) | The six-cup 3-2-1 pyramid task and its code policy |
 
 ## License
 
