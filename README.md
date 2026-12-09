@@ -56,6 +56,15 @@ in [Getting Started §3](docs/getting_started.md#3-step-0-set-up-the-machine).
 | [Adding a New Task](docs/adding_new_task.md) | Writing and registering a self-defined task |
 | [Advanced Level: Cup Pyramid](docs/cup_pyramid.md) | The six-cup 3-2-1 and three-cup 2-1 pyramid tasks, their code policy, Uniform recording and eval files |
 
+## Datasets
+
+Recorded with the code policy on Isaac Sim 5.1. Both are public LeRobot v3.0 datasets for `HCIS-CupPyramid-SingleArm-v0` with the Uniform start distribution. Seeds and recording details are in [docs/cup_pyramid.md](docs/cup_pyramid.md#41-recorded-uniform-datasets).
+
+| Dataset | Episodes | Frames (60 fps) |
+|---|---|---|
+| [Pilot 10: `LouisChang/cup_pyramid_pilot10`](https://huggingface.co/datasets/LouisChang/cup_pyramid_pilot10) | 10 | 45,047 |
+| [Base 100: `LouisChang/cup_pyramid_base100`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base100) | 100 | 449,727 |
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
