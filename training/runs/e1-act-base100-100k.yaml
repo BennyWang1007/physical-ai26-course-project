@@ -1,0 +1,31 @@
+run: e1-act-base100-100k
+owner: benny
+experiment: E1
+task: cup_pyramid
+policy: act
+dataset:
+  repo_id: LouisChang/cup_pyramid_base100
+  revision: 4bfcfa7bdd6e64b634dbb2b0f55158d6e03b8b85
+train:
+  steps: 100000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: shard:nvidia_geforce_rtx_4090:12
+  time: 08:00:00
+hf_repo: BennyWang/cup_pyramid_act
+output_dir: outputs/train/act_base100_s100k
+note: 'Same as e1-act-base100 but 100k steps: does ACT keep improving past 50k? Submitted
+  with scripts/train/train.sbatch.'
+result:
+  slurm_job: 830614
+  code_commit: 1dcc900
+  status: running
+  log: logs/act_base100_s100k_830614.out
+  logged_steps: 22100
+  final_loss: 0.085
+  wall_time: 01:26:14
+  gpu: NVIDIA GeForce RTX 4090
+  peak_gpu_mem_mib: 4980

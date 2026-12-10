@@ -1,0 +1,72 @@
+#!/bin/bash
+# One LeRobot training run on Slurm. Normally submitted by
+#   python training/tools/runs.py submit training/runs/<run>.yaml
+# which sets the variables below from the run file. Submit from the repo root.
+#
+# Variables:
+#   RUN               run name; also the Slurm job name (required)
+#   REPO              HF dataset repo id (required)
+#   POLICY            act or diffusion; reads training/policies/$POLICY.env (required)
+#   OUTPUT_DIR        default outputs/train/$RUN (relative to the repo root)
+#   STEPS, SAVE_FREQ, BATCH_SIZE, SEED
+#   DATASET_ROOT      local copy of the dataset (optional; keep it in $HOME, it reads faster)
+#   DATASET_REVISION  HF dataset commit (optional)
+#   VIDEO_BACKEND     torchcodec (default) or pyav
+#   FFMPEG_LIB        FFmpeg 4-7 shared libraries for torchcodec (default $HOME/envs/ffmpeg7/lib,
+#                     made with: conda create -p $HOME/envs/ffmpeg7 -c conda-forge --override-channels ffmpeg=7.1)
+#   EXTRA_ARGS        extra lerobot-train arguments, appended last so they override the defaults
+#SBATCH -p devq
+#SBATCH --gres=shard:nvidia_geforce_rtx_4090:12
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=32G
+#SBATCH --time=12:00:00
+
+set -euo pipefail
+
+: "${RUN:?set RUN to the run name}"
+: "${REPO:?set REPO to the HF dataset repo id}"
+: "${POLICY:?set POLICY to act or diffusion}"
+OUTPUT_DIR=${OUTPUT_DIR:-outputs/train/$RUN}
+STEPS=${STEPS:-200}
+SAVE_FREQ=${SAVE_FREQ:-$STEPS}
+BATCH_SIZE=${BATCH_SIZE:-8}
+SEED=${SEED:-1000}
+VIDEO_BACKEND=${VIDEO_BACKEND:-torchcodec}
+FFMPEG_LIB=${FFMPEG_LIB:-$HOME/envs/ffmpeg7/lib}
+
+cd "${SLURM_SUBMIT_DIR:-.}"
+[[ -f training/train.sbatch ]] || { echo "submit from the repo root" >&2; exit 1; }
+source .venv/bin/activate
+if [[ "$VIDEO_BACKEND" == torchcodec ]]; then
+  export LD_LIBRARY_PATH=$FFMPEG_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+fi
+
+POLICY_FILE=training/policies/$POLICY.env
+[[ -f "$POLICY_FILE" ]] || { echo "no $POLICY_FILE" >&2; exit 1; }
+source "$POLICY_FILE"
+
+DATA_ARGS=()
+[[ -n "${DATASET_ROOT:-}" ]] && DATA_ARGS+=(--dataset.root="$DATASET_ROOT")
+[[ -n "${DATASET_REVISION:-}" ]] && DATA_ARGS+=(--dataset.revision="$DATASET_REVISION")
+
+echo "host=$(hostname) run=$RUN policy=$POLICY repo=$REPO steps=$STEPS batch=$BATCH_SIZE seed=$SEED backend=$VIDEO_BACKEND commit=$(git rev-parse --short HEAD)"
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+
+# GPU memory every 10 s, so the peak ends up in the log. With a shard GPU it includes other jobs on the card.
+nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu --format=csv,noheader -l 10 &
+SMI_PID=$!
+trap 'kill $SMI_PID 2>/dev/null || true' EXIT
+
+# shellcheck disable=SC2086
+lerobot-train \
+  --dataset.repo_id="$REPO" "${DATA_ARGS[@]}" \
+  --dataset.image_transforms.enable=true \
+  --dataset.video_backend="$VIDEO_BACKEND" \
+  --policy.type="$POLICY" --policy.device=cuda "${POLICY_ARGS[@]}" \
+  --policy.push_to_hub=false \
+  --batch_size="$BATCH_SIZE" --seed="$SEED" \
+  --steps="$STEPS" --save_freq="$SAVE_FREQ" --log_freq=100 \
+  --num_workers="${SLURM_CPUS_PER_TASK:-8}" \
+  --output_dir="$OUTPUT_DIR" --job_name="$RUN" \
+  --wandb.enable=false \
+  ${EXTRA_ARGS:-}

@@ -1,0 +1,34 @@
+run: e1-dp-base100
+owner: benny
+experiment: E1
+task: cup_pyramid
+policy: diffusion
+dataset:
+  repo_id: LouisChang/cup_pyramid_base100
+  revision: 4bfcfa7bdd6e64b634dbb2b0f55158d6e03b8b85
+train:
+  steps: 50000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: shard:nvidia_geforce_rtx_4090:16
+  time: 1-00:00:00
+hf_repo: BennyWang/cup_pyramid_dp
+output_dir: outputs/train/e1_dp_base100_s50k
+note: Trained before training/ existed, with scripts/train/train.sbatch (same arguments).
+result:
+  slurm_job: 830517
+  code_commit: 1dcc900
+  hf:
+  - tag: e1-base
+    step: 50000
+    commit: cb14586a428cb082e13927fb3b6ef521ae1be6a3
+  status: done
+  log: logs/e1_dp_base100_830517.out
+  logged_steps: 50000
+  final_loss: 0.002
+  wall_time: 05:08:53
+  gpu: NVIDIA GeForce RTX 4090
+  peak_gpu_mem_mib: 6756

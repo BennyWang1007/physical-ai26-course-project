@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Manage the training runs described by training/runs/<run>.yaml.
+
+Run from the repo root with the project venv:
+
+  python training/tools/runs.py submit  training/runs/<run>.yaml [--dry-run] [sbatch args...]
+  python training/tools/runs.py collect training/runs/<run>.yaml
+  python training/tools/runs.py upload  training/runs/<run>.yaml --tag e1-base-50k [--step 50000]
+  python training/tools/runs.py summary
+
+submit   downloads the dataset to $HOME/pa26_datasets/<repo_id> if needed, then sbatch training/train.sbatch.
+collect  reads the Slurm log and sacct into `result` (status, steps, final loss, wall time, peak GPU memory).
+upload   pushes one checkpoint to the run's hf_repo (private), tags it, and records the HF commit.
+summary  prints a markdown table of every run.
+
+The run file is rewritten by submit, collect and upload: comments in it are not kept.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNS_DIR = ROOT / "training" / "runs"
+STEP_LINE = re.compile(r"step:(\S+) .*?loss:(\S+)")
+SMI_LINE = re.compile(r"^\S+ \S+, (\d+) MiB, \d+ %$")
+
+
+def load(path: Path) -> dict:
+    return yaml.safe_load(path.read_text())
+
+
+def save(path: Path, run: dict) -> None:
+    path.write_text(yaml.safe_dump(run, sort_keys=False, allow_unicode=True))
+
+
+def output_dir(run: dict) -> Path:
+    return ROOT / run.get("output_dir", f"outputs/train/{run['run']}")
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def dataset_root(run: dict) -> Path:
+    return Path.home() / "pa26_datasets" / run["dataset"]["repo_id"]
+
+
+def ensure_dataset(run: dict, dry_run: bool) -> Path:
+    ds = run["dataset"]
+    root = dataset_root(run)
+    meta = root / ".cache/huggingface/download/meta/info.json.metadata"
+    if meta.exists():
+        local = meta.read_text().splitlines()[0]
+        if ds.get("revision") and local != ds["revision"]:
+            sys.exit(f"{root} is at {local}, the run wants {ds['revision']}: move it away or change the run file")
+        return root
+    cmd = ["hf", "download", ds["repo_id"], "--repo-type", "dataset", "--local-dir", str(root)]
+    if ds.get("revision"):
+        cmd += ["--revision", ds["revision"]]
+    print("downloading:", " ".join(cmd))
+    if not dry_run:
+        subprocess.run(cmd, check=True)
+    return root
+
+
+def cmd_submit(path: Path, dry_run: bool, sbatch_args: list[str]) -> None:
+    run = load(path)
+    if output_dir(run).exists():
+        sys.exit(f"{output_dir(run)} exists: LeRobot refuses to overwrite it. Rename the run or remove the folder.")
+    if git("status", "--porcelain", "--", "training", "scripts", "packages"):
+        print("warning: uncommitted changes under training/, scripts/ or packages/; code_commit will not match them")
+    train, slurm = run["train"], run.get("slurm", {})
+    env = {
+        "RUN": run["run"],
+        "REPO": run["dataset"]["repo_id"],
+        "DATASET_REVISION": run["dataset"].get("revision", ""),
+        "DATASET_ROOT": str(ensure_dataset(run, dry_run)),
+        "POLICY": run["policy"],
+        "OUTPUT_DIR": str(output_dir(run).relative_to(ROOT)),
+        "STEPS": str(train["steps"]),
+        "SAVE_FREQ": str(train.get("save_freq", train["steps"])),
+        "BATCH_SIZE": str(train.get("batch_size", 8)),
+        "SEED": str(train.get("seed", 1000)),
+        "EXTRA_ARGS": " ".join(train.get("extra_args") or []),
+    }
+    cmd = ["sbatch", "--parsable", "-J", run["run"], "-o", f"logs/{run['run']}_%j.out"]
+    if slurm.get("gres"):
+        cmd += [f"--gres={slurm['gres']}"]
+    if slurm.get("time"):
+        cmd += [f"--time={slurm['time']}"]
+    cmd += [*sbatch_args, "training/train.sbatch"]
+    print(" ".join(f"{k}={v}" for k, v in env.items() if v), " ".join(cmd))
+    if dry_run:
+        return
+    (ROOT / "logs").mkdir(exist_ok=True)
+    job = subprocess.run(cmd, cwd=ROOT, env={**os.environ, **env}, check=True,
+                         capture_output=True, text=True).stdout.strip().split(";")[0]
+    result = run.setdefault("result", {}) or {}
+    run["result"] = result
+    result.update(status="queued", slurm_job=int(job), code_commit=git("rev-parse", "--short", "HEAD"))
+    save(path, run)
+    print(f"submitted job {job}")
+
+
+def sacct(job: int) -> dict:
+    out = subprocess.run(["sacct", "-j", str(job), "-X", "-n", "-P", "-o", "State,Elapsed"],
+                         capture_output=True, text=True).stdout.strip()
+    if not out:
+        return {}
+    state, elapsed = out.splitlines()[0].split("|")
+    return {"state": state.split()[0], "elapsed": elapsed}
+
+
+def cmd_collect(path: Path) -> None:
+    run = load(path)
+    result = run.get("result") or {}
+    job = result.get("slurm_job")
+    if not job:
+        sys.exit("no result.slurm_job in the run file")
+    logs = glob.glob(str(ROOT / "logs" / f"*_{job}.out"))
+    if not logs:
+        sys.exit(f"no log for job {job} under logs/")
+    text = Path(logs[0]).read_text(errors="replace")
+    steps = STEP_LINE.findall(text)
+    mem = [int(m.group(1)) for line in text.splitlines() if (m := SMI_LINE.match(line))]
+    gpu = re.search(r"^(NVIDIA [^,]+), \d+ MiB", text, re.M)
+    acct = sacct(job)
+    finished = "End of training" in text
+    status = "done" if finished else {"RUNNING": "running", "PENDING": "queued"}.get(acct.get("state"), "failed")
+    result.update(status=status, log=str(Path(logs[0]).relative_to(ROOT)))
+    if steps:
+        result["logged_steps"] = len(steps) * 100  # --log_freq=100
+        result["final_loss"] = float(steps[-1][1])
+    if acct:
+        result["wall_time"] = acct["elapsed"]
+    if gpu:
+        result["gpu"] = gpu.group(1)
+    if mem:
+        result["peak_gpu_mem_mib"] = max(mem)
+    run["result"] = result
+    save(path, run)
+    print(yaml.safe_dump({"result": result}, sort_keys=False, allow_unicode=True))
+
+
+def model_card(run: dict, step: int, tag: str) -> str:
+    ds, train, result = run["dataset"], run["train"], run.get("result") or {}
+    name = {"act": "ACT", "diffusion": "Diffusion Policy"}.get(run["policy"], run["policy"])
+    return f"""---
+library_name: lerobot
+tags: [robotics, lerobot, {run.get('task', '').replace('_', '-')}]
+datasets: [{ds['repo_id']}]
+---
+# {run['run']} (step {step:,})
+
+{name} trained on [{ds['repo_id']}](https://huggingface.co/datasets/{ds['repo_id']}) (revision `{ds.get('revision', 'main')[:10]}`).
+
+- Experiment: {run.get('experiment', '-')}; tag `{tag}`
+- Steps {train['steps']:,}, batch size {train.get('batch_size', 8)}, seed {train.get('seed', 1000)}, image augmentation on
+- Training code: branch `training` commit `{result.get('code_commit', '-')}`; run file `training/runs/{run['run']}.yaml`; full settings in `train_config.json`
+- Final train loss: {result.get('final_loss', '-')}
+"""
+
+
+def cmd_upload(path: Path, tag: str, step: int | None) -> None:
+    from huggingface_hub import HfApi
+
+    run = load(path)
+    step = step or run["train"]["steps"]
+    src = output_dir(run) / "checkpoints" / f"{step:06d}" / "pretrained_model"
+    if not src.is_dir():
+        sys.exit(f"no checkpoint at {src}")
+    stage = ROOT / "outputs" / "hf_upload" / f"{run['run']}-{step}"
+    shutil.rmtree(stage, ignore_errors=True)
+    stage.mkdir(parents=True)
+    for f in src.iterdir():
+        if f.name != "train_config.json":
+            os.link(f, stage / f.name)
+    # Replace machine paths so they are not published.
+    config = (src / "train_config.json").read_text()
+    for var in ("THOME", "HOME"):
+        if os.environ.get(var):
+            config = config.replace(os.environ[var], f"${var}")
+    (stage / "train_config.json").write_text(config)
+    (stage / "README.md").write_text(model_card(run, step, tag))
+
+    api = HfApi()
+    repo = run["hf_repo"]
+    api.create_repo(repo, repo_type="model", private=True, exist_ok=True)
+    info = api.upload_folder(repo_id=repo, folder_path=stage, repo_type="model",
+                             commit_message=f"{run['run']} step {step}")
+    api.create_tag(repo, tag=tag, revision=info.oid, tag_message=f"{run['run']} step {step}")
+    run.setdefault("result", {})
+    run["result"] = run["result"] or {}
+    run["result"].setdefault("hf", []).append({"tag": tag, "step": step, "commit": info.oid})
+    save(path, run)
+    print(f"uploaded {repo}@{tag} = {info.oid}")
+
+
+def cmd_summary() -> None:
+    print("| run | owner | exp | policy | dataset | steps | status | final loss | wall time | HF tags |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for p in sorted(RUNS_DIR.glob("*.yaml")):
+        r = load(p)
+        res = r.get("result") or {}
+        tags = ", ".join(f"`{h['tag']}` ({h['commit'][:10]})" for h in res.get("hf", [])) or "-"
+        print(f"| {r['run']} | {r.get('owner', '-')} | {r.get('experiment', '-')} | {r['policy']} "
+              f"| {r['dataset']['repo_id'].split('/')[-1]} | {r['train']['steps']:,} | {res.get('status', 'planned')} "
+              f"| {res.get('final_loss', '-')} | {res.get('wall_time', '-')} | {tags} |")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("submit")
+    s.add_argument("run", type=Path)
+    s.add_argument("--dry-run", action="store_true")
+    c = sub.add_parser("collect")
+    c.add_argument("run", type=Path)
+    u = sub.add_parser("upload")
+    u.add_argument("run", type=Path)
+    u.add_argument("--tag", required=True)
+    u.add_argument("--step", type=int)
+    sub.add_parser("summary")
+    args, rest = ap.parse_known_args()
+    if args.cmd == "submit":
+        cmd_submit(args.run, args.dry_run, rest)
+    elif rest:
+        ap.error(f"unrecognized arguments: {' '.join(rest)}")
+    elif args.cmd == "collect":
+        cmd_collect(args.run)
+    elif args.cmd == "upload":
+        cmd_upload(args.run, args.tag, args.step)
+    else:
+        cmd_summary()
+
+
+if __name__ == "__main__":
+    main()
