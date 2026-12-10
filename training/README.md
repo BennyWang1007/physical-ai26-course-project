@@ -22,7 +22,9 @@ training/
 
 **Entry：cup_stacking**
 
-（還沒有 run）
+| run | owner | exp | policy | dataset | steps | status | final loss | wall time | HF repo (tags) |
+|---|---|---|---|---|---|---|---|---|---|
+| cup_stacking-entry-act-cse0 | dfhuang | Entry | act | cs-e0-default | 100,000 | done | 0.027 | 03:16:15 | [din2009siuc/cup_stacking-entry-act-cse0](https://huggingface.co/din2009siuc/cup_stacking-entry-act-cse0) `100k` (0883d85a36) |
 
 **Advanced：cup_pyramid**
 
