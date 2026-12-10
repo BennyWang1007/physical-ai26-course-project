@@ -1,0 +1,33 @@
+run: entry-act-cse0
+owner: dfhuang
+experiment: Entry
+task: cup_stacking
+policy: act
+dataset:
+  repo_id: luluboy/cs-e0-default
+  revision: 82e64648fd31a22a311b1a744b00e28ed527c4cc
+train:
+  steps: 100000
+  save_freq: 20000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:1
+  time: 1-00:00:00
+output_dir: outputs/train/act_cse0
+note: Trained before joining training/, with train_act_cse0.sbatch (image transforms
+  OFF, W&B offline).
+result:
+  slurm_job: 830600
+  code_commit: a31efcd
+  log: logs/entry-act-cse0_830600.out
+  status: done
+  logged_steps: 50000
+  final_loss: 0.027
+  wall_time: 03:16:15
+  hf:
+  - tag: 100k
+    step: 100000
+    commit: 0883d85a363f71077731be965fbb8638b1586628
+hf_repo: din2009siuc/cup_stacking-entry-act-cse0
