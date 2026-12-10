@@ -10,9 +10,11 @@ Run from the repo root with the project venv:
 
 submit   downloads the dataset to $HOME/pa26_datasets/<repo_id> if needed, then sbatch training/train.sbatch.
 collect  reads the Slurm log and sacct into `result` (status, steps, final loss, wall time, peak GPU memory).
-upload   pushes one checkpoint to the run's own public HF repo (default <your HF user>/<task>-<run>),
+upload   pushes one checkpoint to the run's own public HF repo (default <your HF user>/<run>),
          tags it with the step (50k) and records the repo, tag and HF commit in the run file.
-summary  prints a markdown table of every run.
+summary  prints a markdown table of every run, grouped by task.
+
+A run name starts with its task: <task>-<experiment>-<policy>-<data>[-<variant>], e.g. cup_pyramid-e1-act-base100.
 
 The run file is rewritten by submit, collect and upload: comments in it are not kept.
 """
@@ -36,8 +38,18 @@ STEP_LINE = re.compile(r"step:(\S+) .*?loss:(\S+)")
 SMI_LINE = re.compile(r"^\S+ \S+, (\d+) MiB, \d+ %$")
 
 
+TASKS = ("cup_stacking", "cup_pyramid")  # Entry, Advanced
+
+
 def load(path: Path) -> dict:
-    return yaml.safe_load(path.read_text())
+    run = yaml.safe_load(path.read_text())
+    if run.get("task") not in TASKS:
+        sys.exit(f"{path}: task must be one of {', '.join(TASKS)}")
+    if not run["run"].startswith(run["task"] + "-"):
+        sys.exit(f"{path}: run name must start with '{run['task']}-'")
+    if path.stem != run["run"] and path.parent == RUNS_DIR:
+        sys.exit(f"{path}: file name must be {run['run']}.yaml")
+    return run
 
 
 def save(path: Path, run: dict) -> None:
@@ -162,7 +174,7 @@ def model_card(run: dict, repo: str, step: int, tag: str) -> str:
     name = {"act": "ACT", "diffusion": "Diffusion Policy"}.get(run["policy"], run["policy"])
     return f"""---
 library_name: lerobot
-tags: [robotics, lerobot, {run.get('task', '').replace('_', '-')}]
+tags: [robotics, lerobot, {run['task'].replace('_', '-')}]
 datasets: [{ds['repo_id']}]
 ---
 # {run['run']} (step {step:,})
@@ -191,7 +203,7 @@ def cmd_upload(path: Path, tag: str | None, step: int | None) -> None:
     run = load(path)
     step = step or run["train"]["steps"]
     tag = tag or step_tag(step)
-    repo = run.get("hf_repo") or f"{api.whoami()['name']}/{run.get('task', 'model')}-{run['run']}"
+    repo = run.get("hf_repo") or f"{api.whoami()['name']}/{run['run']}"
     if api.repo_exists(repo) and tag in {t.name for t in api.list_repo_refs(repo).tags}:
         sys.exit(f"{repo} already has tag {tag}: tags are never moved; pick another tag")
     src = output_dir(run) / "checkpoints" / f"{step:06d}" / "pretrained_model"
@@ -224,10 +236,20 @@ def cmd_upload(path: Path, tag: str | None, step: int | None) -> None:
 
 
 def cmd_summary() -> None:
+    runs = [load(p) for p in sorted(RUNS_DIR.glob("*.yaml"))]
+    for task, level in zip(TASKS, ("Entry", "Advanced")):
+        rows = [r for r in runs if r["task"] == task]
+        print(f"\n**{level}：{task}**\n")
+        if not rows:
+            print("（還沒有 run）")
+            continue
+        print_table(rows)
+
+
+def print_table(rows: list[dict]) -> None:
     print("| run | owner | exp | policy | dataset | steps | status | final loss | wall time | HF repo (tags) |")
     print("|---|---|---|---|---|---|---|---|---|---|")
-    for p in sorted(RUNS_DIR.glob("*.yaml")):
-        r = load(p)
+    for r in rows:
         res = r.get("result") or {}
         tags = ", ".join(f"`{h['tag']}` ({h['commit'][:10]})" for h in res.get("hf", []))
         hf = f"[{r['hf_repo']}](https://huggingface.co/{r['hf_repo']}) {tags}" if tags else "-"

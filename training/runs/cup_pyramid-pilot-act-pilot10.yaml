@@ -1,8 +1,8 @@
-run: pilot-dp-pilot10
+run: cup_pyramid-pilot-act-pilot10
 owner: benny
 experiment: Pilot
 task: cup_pyramid
-policy: diffusion
+policy: act
 dataset:
   repo_id: LouisChang/cup_pyramid_pilot10
   revision: b755935d9e783b2c23431e8f4c734b9819860fc5
@@ -15,16 +15,16 @@ train:
 slurm:
   gres: shard:nvidia_geforce_rtx_4090:16
   time: 01:00:00
-output_dir: outputs/train/diffusion_pilot10_s2k
+output_dir: outputs/train/act_pilot10_s2k
 note: Trained before training/ existed, with scripts/train/train.sbatch (same arguments).
-  Shared a GPU with pilot-act-pilot10.
+  Shared a GPU with pilot-dp-pilot10, so its speed is lower than alone.
 result:
-  slurm_job: 830514
+  slurm_job: 830513
   code_commit: 1dcc900
   status: done
-  log: logs/diffusion_pilot10_830514.out
+  log: logs/act_pilot10_830513.out
   logged_steps: 2000
-  final_loss: 0.016
-  wall_time: 00:19:11
+  final_loss: 1.209
+  wall_time: 00:14:04
   gpu: NVIDIA GeForce RTX 4090
-  peak_gpu_mem_mib: 6758
+  peak_gpu_mem_mib: 4904

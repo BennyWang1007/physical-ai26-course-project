@@ -18,15 +18,21 @@ training/
 
 ## 模型清單
 
-**這張表就是交給 evaluation 組的清單。** 用 `python training/tools/runs.py summary` 產生，每次上傳完更新（2026-12-10）：
+**這張表就是交給 evaluation 組的清單。** 用 `python training/tools/runs.py summary` 產生，每次上傳完更新（2026-12-10）。Entry 是 Cup Stacking，Advanced 是 Cup Pyramid。
+
+**Entry：cup_stacking**
+
+（還沒有 run）
+
+**Advanced：cup_pyramid**
 
 | run | owner | exp | policy | dataset | steps | status | final loss | wall time | HF repo (tags) |
 |---|---|---|---|---|---|---|---|---|---|
-| e1-act-base100-100k | benny | E1 | act | cup_pyramid_base100 | 100,000 | running | – | – | - |
-| e1-act-base100 | benny | E1 | act | cup_pyramid_base100 | 50,000 | done | 0.059 | 01:15:46 | [BennyWang/cup_pyramid-e1-act-base100](https://huggingface.co/BennyWang/cup_pyramid-e1-act-base100) `50k` (aeaf2f78e0) |
-| e1-dp-base100 | benny | E1 | diffusion | cup_pyramid_base100 | 50,000 | done | 0.002 | 05:08:53 | [BennyWang/cup_pyramid-e1-dp-base100](https://huggingface.co/BennyWang/cup_pyramid-e1-dp-base100) `50k` (ed8214670b) |
-| pilot-act-pilot10 | benny | Pilot | act | cup_pyramid_pilot10 | 2,000 | done | 1.209 | 00:14:04 | - |
-| pilot-dp-pilot10 | benny | Pilot | diffusion | cup_pyramid_pilot10 | 2,000 | done | 0.016 | 00:19:11 | - |
+| cup_pyramid-e1-act-base100-100k | benny | E1 | act | cup_pyramid_base100 | 100,000 | running | – | – | - |
+| cup_pyramid-e1-act-base100 | benny | E1 | act | cup_pyramid_base100 | 50,000 | done | 0.059 | 01:15:46 | [BennyWang/cup_pyramid-e1-act-base100](https://huggingface.co/BennyWang/cup_pyramid-e1-act-base100) `50k` (aeaf2f78e0) |
+| cup_pyramid-e1-dp-base100 | benny | E1 | diffusion | cup_pyramid_base100 | 50,000 | done | 0.002 | 05:08:53 | [BennyWang/cup_pyramid-e1-dp-base100](https://huggingface.co/BennyWang/cup_pyramid-e1-dp-base100) `50k` (ed8214670b) |
+| cup_pyramid-pilot-act-pilot10 | benny | Pilot | act | cup_pyramid_pilot10 | 2,000 | done | 1.209 | 00:14:04 | - |
+| cup_pyramid-pilot-dp-pilot10 | benny | Pilot | diffusion | cup_pyramid_pilot10 | 2,000 | done | 0.016 | 00:19:11 | - |
 
 - ACT 和 DP 的 loss 定義不同（ACT 是動作 L1 + KL，DP 是雜訊預測 MSE），**不能互比**；E1 的比較要看 rollout。
 - 50k 步 × batch 8 只看過 Base 100 約 0.9 個 epoch。ACT 在 50k 時 loss 還在降，所以加跑 100k。
@@ -38,33 +44,36 @@ training/
 模型都是 public，不用登入。從上表找 repo 和 tag（tag 是訓練步數），下載後交給 rollout：
 
 ```bash
-hf download BennyWang/cup_pyramid-e1-act-base100 --revision 50k --local-dir checkpoints/e1-act-base100-50k
+hf download BennyWang/cup_pyramid-e1-act-base100 --revision 50k --local-dir checkpoints/cup_pyramid-e1-act-base100-50k
 python scripts/rollout.py --policy_type=lerobot-act \
-    --policy_checkpoint_path=checkpoints/e1-act-base100-50k ...   # 其餘參數見 docs/rollout.md
+    --policy_checkpoint_path=checkpoints/cup_pyramid-e1-act-base100-50k ...   # 其餘參數見 docs/rollout.md
 ```
 
 - `--policy_type` 依 policy 欄：`act` → `lerobot-act`，`diffusion` → `lerobot-diffusion`。
 - 每個 repo 首頁（model card）也寫了這兩行指令、訓練資料和設定。
-- rollout 結果請回報 run 名稱和 tag（例如 `e1-act-base100 @ 50k`），我們填進該 run 檔的 `result.rollout`。
+- rollout 結果請回報 run 名稱和 tag（例如 `cup_pyramid-e1-act-base100 @ 50k`），我們填進該 run 檔的 `result.rollout`。
 
 ## 命名規則
 
 | 東西 | 規則 | 例子 |
 |---|---|---|
-| run 名稱（＝run 檔名、Slurm job 名稱） | `<實驗>-<policy>-<資料>[-<變化>]`，小寫、用 `-` | `e1-act-base100`、`e4-act-targeted-chunk50` |
+| run 名稱（＝run 檔名、Slurm job 名稱、HF repo 名稱） | `<task>-<實驗>-<policy>-<資料>[-<變化>]`，用 `-` 分隔 | `cup_pyramid-e1-act-base100`、`cup_stacking-e1-dp-main100`、`cup_pyramid-e4-act-targeted-chunk50` |
+| task（＝等級） | `cup_stacking`＝Entry，`cup_pyramid`＝Advanced；也寫在 run 檔的 `task:`，`runs.py` 會檢查 run 名稱開頭一致 | |
+| 實驗 | `pilot`、`e1`–`e4`（Entry 只有 `e1`） | |
+| 資料 | 資料集名稱去掉 `<task>_` 前綴 | `cup_pyramid_base100` → `base100` |
 | policy 縮寫 | `act`、`dp`（run 檔裡的 `policy:` 寫 LeRobot 的名稱 `act`／`diffusion`） | |
-| 本機輸出 | `outputs/train/<run>/` | `outputs/train/e1-act-base100/` |
+| 本機輸出 | `outputs/train/<run>/` | `outputs/train/cup_pyramid-e1-act-base100/` |
 | Slurm log | `logs/<run>_<jobid>.out` | |
-| HF repo | **一個 run 一個 repo**，放在跑的人自己的帳號：`<HF 帳號>/<task>-<run>`，public | `BennyWang/cup_pyramid-e1-act-base100` |
+| HF repo | **一個 run 一個 repo**，放在跑的人自己的帳號：`<HF 帳號>/<run>`，public | `BennyWang/cup_pyramid-e1-act-base100` |
 | HF tag | 訓練步數，打了就不移動 | `50k`、`100k` |
 
-最早的 5 個 run 在這些規則之前跑的，所以 `output_dir` 和 log 名稱是舊的（run 檔裡有寫）。
+最早的 5 個 run 在這些規則之前跑的，所以本機 `output_dir` 和 log 名稱是舊的（run 檔裡有寫）；它們的 run 名稱和 HF repo 已符合規則。
 
 ## 流程
 
 先在 HPC 上 `source .venv/bin/activate`，從 repo 根目錄執行。
 
-1. **新增 run 檔**：複製一個相近的 `runs/*.yaml`，改 `run`、`owner`、`experiment`、`dataset`、`train`，刪掉 `result`、`output_dir`、`hf_repo`。`dataset.revision` 填資料集在 HF 的 commit，資料重錄也不會混到。
+1. **新增 run 檔** `runs/<run>.yaml`：複製一個相近的 run 檔，改 `run`（檔名要一樣）、`task`、`owner`、`experiment`、`dataset`、`train`，刪掉 `result`、`output_dir`、`hf_repo`。`dataset.revision` 填資料集在 HF 的 commit，資料重錄也不會混到。
 2. **commit 後送出**（`code_commit` 會記下當時的 commit，所以先 commit）：
    ```bash
    python training/tools/runs.py submit training/runs/<run>.yaml --dry-run   # 先看指令
@@ -77,7 +86,7 @@ python scripts/rollout.py --policy_type=lerobot-act \
    python training/tools/runs.py upload training/runs/<run>.yaml            # 最後一步，tag 例如 50k
    python training/tools/runs.py upload training/runs/<run>.yaml --step 30000   # 指定中間的 checkpoint，tag 30k
    ```
-   會在自己的帳號建 public repo `<帳號>/<task>-<run>`、把 `train_config.json` 裡的 `$HOME`、`$THOME` 路徑換掉、附上 model card、打 tag，並把 `hf_repo` 和 `result.hf`（tag、step、HF commit）**自動寫回 run 檔**。
+   會在自己的帳號建 public repo `<帳號>/<run>`、把 `train_config.json` 裡的 `$HOME`、`$THOME` 路徑換掉、附上 model card、打 tag，並把 `hf_repo` 和 `result.hf`（tag、step、HF commit）**自動寫回 run 檔**。
 5. **登錄到模型清單**：跑 `python training/tools/runs.py summary`，把輸出貼到上面「模型清單」換掉舊表，連同 run 檔一起 commit、push 到 `training`。**沒有 push 的模型，evaluation 組看不到。**
 6. evaluation 組回報後，把 rollout 結果填進 run 檔的 `result.rollout`，commit、push。
 7. **寫報告**：`summary` 的表就是報告第 3 節要的 checkpoint 清單（含 HF commit hash）。

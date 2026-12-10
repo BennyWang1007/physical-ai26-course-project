@@ -1,4 +1,4 @@
-run: e1-act-base100-100k
+run: cup_pyramid-e1-act-base100-100k
 owner: benny
 experiment: E1
 task: cup_pyramid

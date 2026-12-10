@@ -1,8 +1,8 @@
-run: e1-act-base100
+run: cup_pyramid-e1-dp-base100
 owner: benny
 experiment: E1
 task: cup_pyramid
-policy: act
+policy: diffusion
 dataset:
   repo_id: LouisChang/cup_pyramid_base100
   revision: 4bfcfa7bdd6e64b634dbb2b0f55158d6e03b8b85
@@ -13,22 +13,22 @@ train:
   seed: 1000
   extra_args: []
 slurm:
-  gres: shard:nvidia_geforce_rtx_4090:12
-  time: '12:00:00'
-output_dir: outputs/train/e1_act_base100_s50k
+  gres: shard:nvidia_geforce_rtx_4090:16
+  time: 1-00:00:00
+output_dir: outputs/train/e1_dp_base100_s50k
 note: Trained before training/ existed, with scripts/train/train.sbatch (same arguments).
 result:
-  slurm_job: 830516
+  slurm_job: 830517
   code_commit: 1dcc900
   status: done
-  log: logs/e1_act_base100_830516.out
+  log: logs/e1_dp_base100_830517.out
   logged_steps: 50000
-  final_loss: 0.059
-  wall_time: 01:15:46
+  final_loss: 0.002
+  wall_time: 05:08:53
   gpu: NVIDIA GeForce RTX 4090
-  peak_gpu_mem_mib: 4864
+  peak_gpu_mem_mib: 6756
   hf:
   - tag: 50k
     step: 50000
-    commit: aeaf2f78e0852367bf87237f927a18dd0b9ce2b5
-hf_repo: BennyWang/cup_pyramid-e1-act-base100
+    commit: ed8214670b35197aff373c9919966d9dec5070ba
+hf_repo: BennyWang/cup_pyramid-e1-dp-base100
