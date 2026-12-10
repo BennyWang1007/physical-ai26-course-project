@@ -15,16 +15,11 @@ train:
 slurm:
   gres: shard:nvidia_geforce_rtx_4090:16
   time: 1-00:00:00
-hf_repo: BennyWang/cup_pyramid_dp
 output_dir: outputs/train/e1_dp_base100_s50k
 note: Trained before training/ existed, with scripts/train/train.sbatch (same arguments).
 result:
   slurm_job: 830517
   code_commit: 1dcc900
-  hf:
-  - tag: e1-base
-    step: 50000
-    commit: cb14586a428cb082e13927fb3b6ef521ae1be6a3
   status: done
   log: logs/e1_dp_base100_830517.out
   logged_steps: 50000
@@ -32,3 +27,8 @@ result:
   wall_time: 05:08:53
   gpu: NVIDIA GeForce RTX 4090
   peak_gpu_mem_mib: 6756
+  hf:
+  - tag: 50k
+    step: 50000
+    commit: ed8214670b35197aff373c9919966d9dec5070ba
+hf_repo: BennyWang/cup_pyramid-e1-dp-base100

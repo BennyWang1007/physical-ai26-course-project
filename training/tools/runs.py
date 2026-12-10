@@ -5,12 +5,13 @@ Run from the repo root with the project venv:
 
   python training/tools/runs.py submit  training/runs/<run>.yaml [--dry-run] [sbatch args...]
   python training/tools/runs.py collect training/runs/<run>.yaml
-  python training/tools/runs.py upload  training/runs/<run>.yaml --tag e1-base-50k [--step 50000]
+  python training/tools/runs.py upload  training/runs/<run>.yaml [--step 50000] [--tag 50k]
   python training/tools/runs.py summary
 
 submit   downloads the dataset to $HOME/pa26_datasets/<repo_id> if needed, then sbatch training/train.sbatch.
 collect  reads the Slurm log and sacct into `result` (status, steps, final loss, wall time, peak GPU memory).
-upload   pushes one checkpoint to the run's hf_repo (private), tags it, and records the HF commit.
+upload   pushes one checkpoint to the run's own public HF repo (default <your HF user>/<task>-<run>),
+         tags it with the step (50k) and records the repo, tag and HF commit in the run file.
 summary  prints a markdown table of every run.
 
 The run file is rewritten by submit, collect and upload: comments in it are not kept.
@@ -152,7 +153,11 @@ def cmd_collect(path: Path) -> None:
     print(yaml.safe_dump({"result": result}, sort_keys=False, allow_unicode=True))
 
 
-def model_card(run: dict, step: int, tag: str) -> str:
+def step_tag(step: int) -> str:
+    return f"{step // 1000}k" if step % 1000 == 0 else str(step)
+
+
+def model_card(run: dict, repo: str, step: int, tag: str) -> str:
     ds, train, result = run["dataset"], run["train"], run.get("result") or {}
     name = {"act": "ACT", "diffusion": "Diffusion Policy"}.get(run["policy"], run["policy"])
     return f"""---
@@ -168,14 +173,27 @@ datasets: [{ds['repo_id']}]
 - Steps {train['steps']:,}, batch size {train.get('batch_size', 8)}, seed {train.get('seed', 1000)}, image augmentation on
 - Training code: branch `training` commit `{result.get('code_commit', '-')}`; run file `training/runs/{run['run']}.yaml`; full settings in `train_config.json`
 - Final train loss: {result.get('final_loss', '-')}
+
+## Use it
+
+```bash
+hf download {repo} --revision {tag} --local-dir checkpoints/{run['run']}-{tag}
+python scripts/rollout.py --policy_type=lerobot-{run['policy']} \\
+    --policy_checkpoint_path=checkpoints/{run['run']}-{tag} ...
+```
 """
 
 
-def cmd_upload(path: Path, tag: str, step: int | None) -> None:
+def cmd_upload(path: Path, tag: str | None, step: int | None) -> None:
     from huggingface_hub import HfApi
 
+    api = HfApi()
     run = load(path)
     step = step or run["train"]["steps"]
+    tag = tag or step_tag(step)
+    repo = run.get("hf_repo") or f"{api.whoami()['name']}/{run.get('task', 'model')}-{run['run']}"
+    if api.repo_exists(repo) and tag in {t.name for t in api.list_repo_refs(repo).tags}:
+        sys.exit(f"{repo} already has tag {tag}: tags are never moved; pick another tag")
     src = output_dir(run) / "checkpoints" / f"{step:06d}" / "pretrained_model"
     if not src.is_dir():
         sys.exit(f"no checkpoint at {src}")
@@ -191,31 +209,31 @@ def cmd_upload(path: Path, tag: str, step: int | None) -> None:
         if os.environ.get(var):
             config = config.replace(os.environ[var], f"${var}")
     (stage / "train_config.json").write_text(config)
-    (stage / "README.md").write_text(model_card(run, step, tag))
+    (stage / "README.md").write_text(model_card(run, repo, step, tag))
 
-    api = HfApi()
-    repo = run["hf_repo"]
-    api.create_repo(repo, repo_type="model", private=True, exist_ok=True)
+    api.create_repo(repo, repo_type="model", private=False, exist_ok=True)
+    api.update_repo_settings(repo, private=False)  # every model repo is public
     info = api.upload_folder(repo_id=repo, folder_path=stage, repo_type="model",
                              commit_message=f"{run['run']} step {step}")
     api.create_tag(repo, tag=tag, revision=info.oid, tag_message=f"{run['run']} step {step}")
-    run.setdefault("result", {})
-    run["result"] = run["result"] or {}
+    run["hf_repo"] = repo
+    run["result"] = run.get("result") or {}
     run["result"].setdefault("hf", []).append({"tag": tag, "step": step, "commit": info.oid})
     save(path, run)
     print(f"uploaded {repo}@{tag} = {info.oid}")
 
 
 def cmd_summary() -> None:
-    print("| run | owner | exp | policy | dataset | steps | status | final loss | wall time | HF tags |")
+    print("| run | owner | exp | policy | dataset | steps | status | final loss | wall time | HF repo (tags) |")
     print("|---|---|---|---|---|---|---|---|---|---|")
     for p in sorted(RUNS_DIR.glob("*.yaml")):
         r = load(p)
         res = r.get("result") or {}
-        tags = ", ".join(f"`{h['tag']}` ({h['commit'][:10]})" for h in res.get("hf", [])) or "-"
+        tags = ", ".join(f"`{h['tag']}` ({h['commit'][:10]})" for h in res.get("hf", []))
+        hf = f"[{r['hf_repo']}](https://huggingface.co/{r['hf_repo']}) {tags}" if tags else "-"
         print(f"| {r['run']} | {r.get('owner', '-')} | {r.get('experiment', '-')} | {r['policy']} "
               f"| {r['dataset']['repo_id'].split('/')[-1]} | {r['train']['steps']:,} | {res.get('status', 'planned')} "
-              f"| {res.get('final_loss', '-')} | {res.get('wall_time', '-')} | {tags} |")
+              f"| {res.get('final_loss', '-')} | {res.get('wall_time', '-')} | {hf} |")
 
 
 def main() -> None:
@@ -228,7 +246,7 @@ def main() -> None:
     c.add_argument("run", type=Path)
     u = sub.add_parser("upload")
     u.add_argument("run", type=Path)
-    u.add_argument("--tag", required=True)
+    u.add_argument("--tag", help="default: the step, e.g. 50k")
     u.add_argument("--step", type=int)
     sub.add_parser("summary")
     args, rest = ap.parse_known_args()

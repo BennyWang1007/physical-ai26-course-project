@@ -15,7 +15,6 @@ train:
 slurm:
   gres: shard:nvidia_geforce_rtx_4090:16
   time: 01:00:00
-hf_repo: BennyWang/cup_pyramid_act
 output_dir: outputs/train/act_pilot10_s2k
 note: Trained before training/ existed, with scripts/train/train.sbatch (same arguments).
   Shared a GPU with pilot-dp-pilot10, so its speed is lower than alone.
