@@ -359,32 +359,51 @@ Entry Level tasks), so consecutive frames share each image.
 
 ### 4.1 Recorded Uniform datasets
 
-Both datasets are on the Hugging Face Hub (public, LeRobot v3.0) and were
-recorded with `HCIS-CupPyramid-SingleArm-v0` on Isaac Sim 5.1. The policy
-was the code policy of section 3, every episode is a success, and the
-distribution is Uniform (section 2.3).
+The datasets are on the Hugging Face Hub (public, LeRobot v3.0) and were
+recorded on Isaac Sim 5.1. The policy was the code policy of section 3,
+every episode is a success, and the distribution is Uniform (section 2.3).
+Pilot 10 and Base 100 were recorded with `HCIS-CupPyramid-SingleArm-v0`.
+Base 200 is Base 100 (its episodes 0–99, unchanged) followed by 100
+episodes recorded with `HCIS-CupPyramid-LightGap-SingleArm-v0`.
 
 | Dataset | Episodes | Frames | `--seed` | Episode seeds |
 |---|---|---|---|---|
 | [`LouisChang/cup_pyramid_pilot10`](https://huggingface.co/datasets/LouisChang/cup_pyramid_pilot10) | 10 | 45,047 | 0 | 0 + 101·k |
 | [`LouisChang/cup_pyramid_base100`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base100) | 100 | 449,727 | 100, 110, …, 190 (one per 10 episodes) | `seed`·1,000,003 + 101·k |
+| [`LouisChang/cup_pyramid_base200`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200) | 200 | 900,300 | Base 100, then 200, 210, …, 290 (one per 10 episodes) | `seed`·1,000,003 + 101·k |
 
 - **How it was recorded.**
   - Base 100 was recorded as ten 10-episode parts on 4 GPUs in parallel,
     with seed 100 + 10·c for part c.
+  - Base 200's new episodes were recorded the same way as parts c = 10–19
+    (seeds 200–290) on 2 GPUs. They were merged after Base 100.
   - The parts were merged in part order with
     `lerobot.datasets.aggregate.aggregate_datasets`.
   - The merged dataset was uploaded after every finished part.
+- **Light coverage of Base 200.** Episodes per cell of the 3 × 3 light grid
+  (section 2.3; rows are intensity, columns colour temperature):
+
+  | Intensity \ temperature | 3000–4167 K | 4167–5333 K | 5333–6500 K |
+  |---|---|---|---|
+  | 2500–4333 | 13 | 13 | 17 |
+  | 4333–6167 | 15 | 9 | 91 |
+  | 6167–8000 | 14 | 13 | 15 |
+
+  - The 9 and 91 in the middle row are Base 100.
+  - Episodes 100–199 all lie in the other seven cells: intensity
+    2585–7999, 3032–6464 K.
+  - Every cell has at least 9 episodes.
 - **Seeds.**
-  - No episode seed repeats within or across the two datasets.
+  - No episode seed repeats within or across the datasets.
   - No recording seed is 42, and none uses `EVAL_SEED_OFFSET`.
 - **Outcomes.**
   - Every episode ends with all 6 slots filled, after 4,294–4,725 frames
     (about 72–79 s).
-  - The code policy made no failed attempt in all 110 episodes.
-- **Label fix.** The data was recorded before the debounce fix of section
-  5. In 99 of the 110 episodes, every episode after the first of a
-  recording run, frames 0–4 of `factor.step_index` / `factor.slots_filled`
+  - The code policy made no failed attempt in all 210 episodes.
+- **Label fix.** Pilot 10 and Base 100 were recorded before the debounce
+  fix of section 5; the 100 new episodes of Base 200 were recorded after it
+  and start at (1, 0) without correction. In 99 of the 110 earlier
+  episodes, every episode after the first of a recording run, frames 0–4 of `factor.step_index` / `factor.slots_filled`
   still held the previous episode's final values (6, 6). These were
   corrected after recording to frame 5's values (1, 0), together with the
   per-episode and global stats of the two columns.
