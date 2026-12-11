@@ -14,10 +14,11 @@ run depend only on ``--seed`` and the reset count, not on the policy or other ev
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 
 import torch
-from isaaclab.managers import ManagerTermBase, TerminationTermCfg
+from isaaclab.managers import ManagerTermBase, SceneEntityCfg, TerminationTermCfg
 
 from .geometry import (
     DEFAULT_TOLERANCES,
@@ -28,6 +29,7 @@ from .geometry import (
     held_mask,
     make_generator,
     pyramid_ok,
+    sample_light_from_cells,
     sample_perturbed_start,
     sample_scatter_xy,
     settle_steps,
@@ -184,3 +186,33 @@ def reset_cups_perturbed(
         for _, gen in gens
     ]
     _write_cups(env, [i for i, _ in gens], cup_names, xy, z)
+
+
+class randomize_light_cells(ManagerTermBase):
+    """Reset event: light intensity and colour temperature drawn from a set of grid cells.
+
+    Each sample picks one of ``cells`` uniformly, then a uniform point inside it
+    (``geometry.sample_light_from_cells``); the colour stays white (0.75, 0.75, 0.75), as with
+    ``color_variation=0`` in ``simulator.utils.domain_randomization.randomize_light``. Like that term, the
+    draws come from a private ``random.Random`` seeded with ``cfg.seed`` and the asset name, so a run is
+    reproducible for a given ``--seed`` and other consumers of ``random`` do not shift it.
+    """
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        seed = env.cfg.seed if env.cfg.seed is not None else 0
+        self._rng = random.Random(f"{seed}:{cfg.params['asset_cfg'].name}:cells")
+
+    def __call__(self, env, env_ids, cells, asset_cfg: SceneEntityCfg = SceneEntityCfg("light")):
+        from simulator.utils.scene_factors import env_prims, is_env_scoped
+
+        ids = range(env.num_envs) if env_ids is None else sorted(env_ids.tolist())
+        prims = env_prims(env.scene, asset_cfg.name, ids)
+        if not is_env_scoped(env.scene, asset_cfg.name):  # one prim shared by all envs: sample it once
+            prims = prims[:1]
+        for prim in prims:
+            intensity, temperature = sample_light_from_cells(self._rng, cells)
+            prim.GetAttribute("inputs:intensity").Set(intensity)
+            prim.GetAttribute("inputs:color").Set((0.75, 0.75, 0.75))
+            prim.GetAttribute("inputs:enableColorTemperature").Set(True)
+            prim.GetAttribute("inputs:colorTemperature").Set(temperature)

@@ -10,7 +10,7 @@ a fresh uniform scatter and the policy builds the whole pyramid.
 
 | Item | Six cups | Three cups |
 |---|---|---|
-| Task id (recording) | `HCIS-CupPyramid-SingleArm-v0` | `HCIS-CupPyramid3-SingleArm-v0` |
+| Task id (recording) | `HCIS-CupPyramid-SingleArm-v0`; `HCIS-CupPyramid-LightGap-SingleArm-v0` (light from the seven grid cells Base 100 left empty, section 2.3) | `HCIS-CupPyramid3-SingleArm-v0` |
 | Cups | red, orange, yellow, green, blue, purple | red, green, blue |
 | Episode length | 130 s (the code policy needs about 75 s) | 70 s |
 | Eval files | `eval/cup_pyramid_eval.py`, `eval/cup_pyramid_ooc_eval.py`, `eval/cup_pyramid_perturbed_eval.py` | `eval/cup_pyramid3_eval.py` |
@@ -21,10 +21,10 @@ a fresh uniform scatter and the policy builds the whole pyramid.
 
 | File | Content |
 |---|---|
-| [`tasks/cup_pyramid/geometry.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/geometry.py) | Cup constants, slot layouts, start regions, success tolerances (with their derivation), the per-slot check `slots_filled` / `pyramid_ok`, the start-state samplers. No Isaac Lab import |
-| [`tasks/cup_pyramid/mdp.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/mdp.py) | Isaac Lab terms: cup state, success term `pyramid_settled`, one-off check `pyramid_built`, reset events |
-| [`tasks/cup_pyramid/cup_pyramid_env_cfg.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/cup_pyramid_env_cfg.py) | Scenes and env configurations `CupPyramidEnvCfg` (six cups) and `CupPyramid3EnvCfg` (three cups), dataset-column hooks |
-| [`tasks/cup_pyramid/__init__.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/__init__.py) | `gym.register` of both task ids |
+| [`tasks/cup_pyramid/geometry.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/geometry.py) | Cup constants, slot layouts, start regions, success tolerances (with their derivation), the per-slot check `slots_filled` / `pyramid_ok`, the start-state samplers, the light grid (`LIGHT_GRID_*`, `LIGHT_GAP_CELLS`, `sample_light_from_cells`). No Isaac Lab import |
+| [`tasks/cup_pyramid/mdp.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/mdp.py) | Isaac Lab terms: cup state, success term `pyramid_settled`, one-off check `pyramid_built`, reset events (cups, and the light-cell event `randomize_light_cells`) |
+| [`tasks/cup_pyramid/cup_pyramid_env_cfg.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/cup_pyramid_env_cfg.py) | Scenes and env configurations `CupPyramidEnvCfg` (six cups), `CupPyramidLightGapEnvCfg` (six cups, light-gap cells) and `CupPyramid3EnvCfg` (three cups), dataset-column hooks |
+| [`tasks/cup_pyramid/__init__.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/__init__.py) | `gym.register` of the three task ids |
 | [`datagen/state_machine/cup_pyramid.py`](../packages/simulator/src/simulator/datagen/state_machine/cup_pyramid.py) | The code policy `CupPyramidCodePolicy` (both layouts) |
 | [`assets/objects/speed_cups/`](../packages/simulator/assets/objects/speed_cups/) | The six cups (`cup_<colour>.usda`) |
 | [`scripts/assets/make_speed_cups.py`](../scripts/assets/make_speed_cups.py) | Generates the cups from scratch with `pxr`, reading the constants from `geometry.py` |
@@ -117,8 +117,25 @@ The regions are parameters of the reset event (`scatter_regions` of the env
 cfg), so eval files override them. The out-of-coverage region contains the
 training region, which covers 37 % of it.
 
-The light (`rect_light`) is randomized as in Cup Stacking: intensity
-4500–5500, colour temperature 5300–5900 K. The task text names the cups by
+The light (`rect_light`) is fixed for an episode and drawn at every reset.
+
+- `HCIS-CupPyramid-SingleArm-v0` draws it as in Cup Stacking: intensity
+  4500–5500, colour temperature 5300–5900 K (`light_intensity_range`,
+  `light_color_temperature_range`). Base 100 was recorded with it.
+- The proposal (A5) splits the light range 2500–8000 × 3000–6500 K into a
+  3 × 3 grid of equal cells (`geometry.light_grid_cells`; rows 2500–4333,
+  4333–6167, 6167–8000; columns 3000–4167, 4167–5333, 5333–6500 K). Base
+  100 falls only in cells (1, 1) and (1, 2) (middle intensity row, upper
+  two temperature columns).
+- `HCIS-CupPyramid-LightGap-SingleArm-v0` (`CupPyramidLightGapEnvCfg`)
+  sets `light_cells = geometry.LIGHT_GAP_CELLS`, the other seven cells. At
+  each reset `mdp.randomize_light_cells` picks one of them uniformly, then a
+  uniform point inside it, from a private `random.Random` seeded with
+  `--seed` and the light's name. Everything else is the recording setup of
+  Base 100. Episodes 101–200 of Base 200 were recorded with it, so Base 200
+  covers all nine cells.
+
+The task text names the cups by
 name ("red cup") or by colour ("red object"), each with weight 0.5, in
 training as in evaluation.
 
@@ -426,10 +443,10 @@ registers one `TASK_ID` for `scripts/rollout.py --task=<file>`.
 
 | File | Task id | Start | Light | Episode |
 |---|---|---|---|---|
-| `eval/cup_pyramid_eval.py` | `HCIS-CupPyramid-Eval-InCov-v0` | training region | 4500–5500, 5300–5900 K | 130 s |
-| `eval/cup_pyramid_ooc_eval.py` | `HCIS-CupPyramid-Eval-OutCov-v0` | out-of-coverage region | 2500–8000, 3000–6500 K | 130 s |
-| `eval/cup_pyramid_perturbed_eval.py` | `HCIS-CupPyramid-Eval-Perturbed-v0` | three random cups already on slots 1–3, the rest over the training region | 4500–5500, 5300–5900 K | 130 s |
-| `eval/cup_pyramid3_eval.py` | `HCIS-CupPyramid3-Eval-InCov-v0` | training region, three cups | 4500–5500, 5300–5900 K | 70 s |
+| `eval/cup_pyramid_eval.py` | `HCIS-CupPyramid-Eval-InCov-v0` | training region | 2500–8000, 3000–6500 K (the whole grid that Base 200 covers) | 130 s |
+| `eval/cup_pyramid_ooc_eval.py` | `HCIS-CupPyramid-Eval-OutCov-v0` | out-of-coverage region | 1500–10000, 2500–7500 K (wider than the grid on both axes) | 130 s |
+| `eval/cup_pyramid_perturbed_eval.py` | `HCIS-CupPyramid-Eval-Perturbed-v0` | three random cups already on slots 1–3, the rest over the training region | 2500–8000, 3000–6500 K | 130 s |
+| `eval/cup_pyramid3_eval.py` | `HCIS-CupPyramid3-Eval-InCov-v0` | training region, three cups | 4500–5500, 5300–5900 K (no three-cup light-gap data was recorded) | 70 s |
 
 All use the text weights 0.5 / 0.5 and the success term of section 2.5, and
 set `episode_seed_offset = EVAL_SEED_OFFSET`, so their start states differ

@@ -535,3 +535,72 @@ def debounce_progress(
     count = torch.where(same, state.count + 1, torch.ones_like(raw))
     take = (count >= hold_steps) | new_episode
     return ProgressDebounce(torch.where(take, raw, state.stable), raw.clone(), count, episode.clone())
+
+
+# --- Light coverage grid ---------------------------------------------------------------------------------
+#
+# The Advanced Level proposal (A5) splits the evaluation light range into a 3 x 3 grid of equal cells:
+# intensity 2500-8000 (rows) x colour temperature 3000-6500 K (columns). Base 100 was recorded with the
+# narrow ranges 4500-5500 / 5300-5900 K, i.e. inside cells (1, 1) and (1, 2) only; the next 100 episodes
+# draw their light from the other seven cells (LIGHT_GAP_CELLS), so the 200 together cover all nine.
+
+LightCell = tuple[tuple[float, float], tuple[float, float]]
+"""((intensity_lo, intensity_hi), (temperature_lo, temperature_hi))."""
+
+LIGHT_GRID_INTENSITY = (2500.0, 8000.0)
+LIGHT_GRID_TEMPERATURE = (3000.0, 6500.0)  # K
+LIGHT_GRID_SIZE = 3
+LIGHT_OOC_INTENSITY = (1500.0, 10000.0)  # out-of-coverage evaluation: wider than the grid on both axes
+LIGHT_OOC_TEMPERATURE = (2500.0, 7500.0)  # K
+
+
+def _grid_edges(lo: float, hi: float, n: int) -> list[float]:
+    return [lo + (hi - lo) * k / n for k in range(n + 1)]
+
+
+def light_grid_cells(
+    intensity_range: tuple[float, float] = LIGHT_GRID_INTENSITY,
+    temperature_range: tuple[float, float] = LIGHT_GRID_TEMPERATURE,
+    n: int = LIGHT_GRID_SIZE,
+) -> dict[tuple[int, int], LightCell]:
+    """The ``n x n`` equal cells of the light grid, keyed by (intensity row, temperature column) from 0."""
+    ie = _grid_edges(*intensity_range, n)
+    te = _grid_edges(*temperature_range, n)
+    return {(i, j): ((ie[i], ie[i + 1]), (te[j], te[j + 1])) for i in range(n) for j in range(n)}
+
+
+def light_cell_index(
+    intensity: float,
+    temperature: float,
+    intensity_range: tuple[float, float] = LIGHT_GRID_INTENSITY,
+    temperature_range: tuple[float, float] = LIGHT_GRID_TEMPERATURE,
+    n: int = LIGHT_GRID_SIZE,
+) -> tuple[int, int] | None:
+    """(row, column) of the cell holding a light sample, or ``None`` outside the grid. An edge belongs to the
+    upper cell, except the grid's top edge, which belongs to the last cell."""
+
+    def index(v: float, lo: float, hi: float) -> int | None:
+        if v < lo or v > hi:
+            return None
+        return min(int((v - lo) / (hi - lo) * n), n - 1)
+
+    i = index(intensity, *intensity_range)
+    j = index(temperature, *temperature_range)
+    return None if i is None or j is None else (i, j)
+
+
+BASE100_LIGHT_CELLS = ((1, 1), (1, 2))
+"""Cells the Base 100 lights fall in (4504-5492 / 5309-5895 K: 9 in (1, 1), 91 in (1, 2))."""
+LIGHT_GAP_CELLS: tuple[LightCell, ...] = tuple(
+    cell for key, cell in sorted(light_grid_cells().items()) if key not in BASE100_LIGHT_CELLS
+)
+"""The seven grid cells Base 100 left empty, in (row, column) order."""
+
+
+def sample_light_from_cells(rng, cells) -> tuple[float, float]:
+    """(intensity, temperature): a cell chosen uniformly from ``cells``, then a uniform point inside it.
+
+    ``rng`` is a ``random.Random`` (private to the caller); exactly three draws per sample.
+    """
+    (ilo, ihi), (tlo, thi) = cells[rng.randrange(len(cells))]
+    return rng.uniform(ilo, ihi), rng.uniform(tlo, thi)

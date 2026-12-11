@@ -1,8 +1,10 @@
 """In-coverage evaluation of the six-cup pyramid (HCIS-CupPyramid-SingleArm-v0).
 
-Same scene, start region (the training region), light ranges, task text (name and colour phrases 50/50)
-and success term (pyramid stands, released, for 1 s) as the recording task in
-``packages/simulator/src/simulator/tasks/cup_pyramid/cup_pyramid_env_cfg.py``.
+Same scene, start region (the training region), task text (name and colour phrases 50/50) and success
+term (pyramid stands, released, for 1 s) as the recording task in
+``packages/simulator/src/simulator/tasks/cup_pyramid/cup_pyramid_env_cfg.py``. The light is uniform over the
+whole 3 x 3 light grid of the Base 200 dataset: intensity 2500-8000, colour temperature 3000-6500 K
+(``geometry.LIGHT_GRID_*``).
 
     python scripts/rollout.py --task=eval/cup_pyramid_eval.py ...
 """
@@ -12,7 +14,12 @@ from isaaclab.utils import configclass
 from isaaclab.utils.seed import configure_seed
 
 from simulator.tasks.cup_pyramid.cup_pyramid_env_cfg import CupPyramidEnvCfg
-from simulator.tasks.cup_pyramid.geometry import EVAL_SEED_OFFSET, TRAIN_REGIONS
+from simulator.tasks.cup_pyramid.geometry import (
+    EVAL_SEED_OFFSET,
+    LIGHT_GRID_INTENSITY,
+    LIGHT_GRID_TEMPERATURE,
+    TRAIN_REGIONS,
+)
 
 configure_seed(42)
 
@@ -22,8 +29,9 @@ class CupPyramidEvalInCovEnvCfg(CupPyramidEnvCfg):
     scatter_regions: tuple[tuple[float, float, float, float], ...] = TRAIN_REGIONS
     # Evaluation starts never coincide with recorded training starts (see geometry.EVAL_SEED_OFFSET).
     episode_seed_offset: int = EVAL_SEED_OFFSET
-    light_intensity_range: tuple[float, float] = (4500.0, 5500.0)
-    light_color_temperature_range: tuple[float, float] = (5300.0, 5900.0)
+    # The full light grid that Base 200 covers (Base 100: cells (1, 1) and (1, 2); episodes 101-200: the rest).
+    light_intensity_range: tuple[float, float] = LIGHT_GRID_INTENSITY
+    light_color_temperature_range: tuple[float, float] = LIGHT_GRID_TEMPERATURE
     reference_weights: dict[str, float] = {"name": 0.5, "color": 0.5}
 
     def __post_init__(self) -> None:
