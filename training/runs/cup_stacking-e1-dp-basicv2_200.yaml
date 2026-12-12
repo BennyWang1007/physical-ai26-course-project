@@ -1,0 +1,22 @@
+run: cup_stacking-e1-dp-basicv2_200
+owner: benny
+experiment: E1
+task: cup_stacking
+policy: diffusion
+dataset:
+  repo_id: luluboy/cup-basic-v2-200
+  revision: 6ae8e92514cd2063c5c391bba71a5df27211a10a
+train:
+  steps: 100000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:nvidia_geforce_rtx_4090:1
+  time: 2-00:00:00
+note: 200-episode dataset, 100k steps, checkpoint every 10k (10 checkpoints).
+result:
+  status: queued
+  slurm_job: 831097
+  code_commit: 226f205

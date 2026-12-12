@@ -1,0 +1,22 @@
+run: cup_pyramid-e1-dp-base200
+owner: benny
+experiment: E1
+task: cup_pyramid
+policy: diffusion
+dataset:
+  repo_id: LouisChang/cup_pyramid_base200
+  revision: 294dec436922c3d33dbeaa4df4b911db99b1949a
+train:
+  steps: 100000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:nvidia_geforce_rtx_4090:1
+  time: 2-00:00:00
+note: 200-episode dataset, 100k steps, checkpoint every 10k (10 checkpoints).
+result:
+  status: queued
+  slurm_job: 831095
+  code_commit: 226f205

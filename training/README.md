@@ -41,6 +41,30 @@ training/
 - RTX 4090、batch 8：ACT 約 0.085 s/step、GPU 約 4.9 GB；DP 約 0.37 s/step（卡在讀影片）、約 6.8 GB。
 - Pilot 只用來驗證流程，沒有上傳。
 
+## 資料集
+
+都是 public 的 LeRobot v3.0、60 fps。run 檔的 `dataset.revision` 填下表的 commit（2026-12-12 查）。
+
+**Entry：cup_stacking**（`pick up the blue cup and place it on the pink cup.`，name/color 兩種說法）
+
+| 資料集 | episodes | frames | commit |
+|---|---|---|---|
+| [luluboy/cs-e0-default](https://huggingface.co/datasets/luluboy/cs-e0-default) | 100 | 59,500 | 82e64648fd |
+| [luluboy/cup-basic-v2-100](https://huggingface.co/datasets/luluboy/cup-basic-v2-100) | 100 | 59,500 | b732a44d45 |
+| [luluboy/cup-basic-v2-200](https://huggingface.co/datasets/luluboy/cup-basic-v2-200) | 200 | 119,000 | 6ae8e92514 |
+| [luluboy/cup-basic-v2-500](https://huggingface.co/datasets/luluboy/cup-basic-v2-500) | 500 | 297,500 | 72ee6612dd |
+| [luluboy/cup-basic-v2-1000](https://huggingface.co/datasets/luluboy/cup-basic-v2-1000) | 1000 | 595,000 | eebda89f0a |
+
+**Advanced：cup_pyramid**（說明見根目錄 README 的 Datasets 和 `docs/cup_pyramid.md`）
+
+| 資料集 | episodes | frames | commit |
+|---|---|---|---|
+| [LouisChang/cup_pyramid_pilot10](https://huggingface.co/datasets/LouisChang/cup_pyramid_pilot10) | 10 | 45,047 | b755935d9e |
+| [LouisChang/cup_pyramid_base100](https://huggingface.co/datasets/LouisChang/cup_pyramid_base100) | 100 | 449,727 | 4bfcfa7bdd |
+| [LouisChang/cup_pyramid_base200](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200) | 200 | 900,300 | 294dec4369 |
+
+Base 200 = Base 100 + 100 集燈光落在 Base 100 沒覆蓋的 7 個 light grid 格子。
+
 ## 給 evaluation 組：怎麼拿模型
 
 模型都是 public，不用登入。從上表找 repo 和 tag（tag 是訓練步數），下載後交給 rollout：

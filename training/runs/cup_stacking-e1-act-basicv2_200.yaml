@@ -1,0 +1,28 @@
+run: cup_stacking-e1-act-basicv2_200
+owner: benny
+experiment: E1
+task: cup_stacking
+policy: act
+dataset:
+  repo_id: luluboy/cup-basic-v2-200
+  revision: 6ae8e92514cd2063c5c391bba71a5df27211a10a
+train:
+  steps: 100000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:nvidia_geforce_rtx_4090:1
+  time: 2-00:00:00
+note: 200-episode dataset, 100k steps, checkpoint every 10k (10 checkpoints).
+result:
+  status: done
+  slurm_job: 831096
+  code_commit: 226f205
+  log: logs/cup_stacking-e1-act-basicv2_200_831096.out
+  logged_steps: 100000
+  final_loss: 0.033
+  wall_time: 02:22:13
+  gpu: NVIDIA GeForce RTX 4090
+  peak_gpu_mem_mib: 5012
