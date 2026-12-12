@@ -78,6 +78,7 @@ TASK_REGISTRY = {
     "HCIS-CutleryArrangement-SingleArm-v0": (CutleryArrangementStateMachine, "keyboard"),
     "HCIS-CupPyramid-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # code policy (Advanced Level)
     "HCIS-CupPyramid3-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # same code policy, three cups
+    "HCIS-CupPyramid-LightGap-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # six cups, light-gap cells
 }
 
 class RateLimiter:

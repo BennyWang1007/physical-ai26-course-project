@@ -3,6 +3,9 @@
 * ``HCIS-CupPyramid-SingleArm-v0`` (:class:`CupPyramidEnvCfg`): six cups -> a 3-2-1 pyramid.
 * ``HCIS-CupPyramid3-SingleArm-v0`` (:class:`CupPyramid3EnvCfg`): three cups -> a 2-1 pyramid (the
   smaller rung of the scope ladder; same scene, camera, light and text mechanism).
+* ``HCIS-CupPyramid-LightGap-SingleArm-v0`` (:class:`CupPyramidLightGapEnvCfg`): the six-cup task with the
+  light drawn from the seven light-grid cells Base 100 left empty (``geometry.LIGHT_GAP_CELLS``); used to
+  record episodes 101-200 of the Base dataset.
 
 The cups (``scripts/assets/make_speed_cups.py``) start mouth down at random, well separated places on
 the kitchen counter: uniformly over a U-shaped region around the pyramid site, with a fixed rotation.
@@ -19,6 +22,7 @@ import numpy as np
 import torch
 from isaaclab.assets import AssetBaseCfg, RigidObjectCfg
 from isaaclab.managers import EventTermCfg as EventTerm
+from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.sim.schemas import MassPropertiesCfg
 from isaaclab.utils import configclass
@@ -41,6 +45,7 @@ from .geometry import (
     CUP_NAMES_3,
     CUP_NAMES_6,
     DEFAULT_TOLERANCES,
+    LIGHT_GAP_CELLS,
     MIN_CUP_SEPARATION,
     PYRAMID_CENTER,
     PYRAMID_SPACING,
@@ -50,7 +55,7 @@ from .geometry import (
     debounce_progress,
     fallback_points,
 )
-from .mdp import filled_slots, pyramid_settled, reset_cups_scatter
+from .mdp import filled_slots, pyramid_settled, randomize_light_cells, reset_cups_scatter
 
 CUPS_ROOT = ASSETS_ROOT / "objects" / "speed_cups"
 CUP_NAMES = CUP_NAMES_6
@@ -181,6 +186,9 @@ class CupPyramidEnvCfg(SingleArmFrankaTaskEnvCfg):
     ``geometry.EVAL_SEED_OFFSET`` so their start states never repeat a training start, whatever ``--seed``."""
     light_intensity_range: tuple[float, float] = (4500.0, 5500.0)
     light_color_temperature_range: tuple[float, float] = (5300.0, 5900.0)
+    light_cells: tuple | None = None
+    """When set, the light is drawn from these ``((intensity_lo, hi), (temperature_lo, hi))`` cells (one chosen
+    uniformly, then a uniform point in it) instead of the two ranges above; see ``geometry.LIGHT_GAP_CELLS``."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -219,13 +227,7 @@ class CupPyramidEnvCfg(SingleArmFrankaTaskEnvCfg):
             self,
             random_options=[
                 self.cup_reset_event(),
-                randomize_light_conditions(
-                    "rect_light",
-                    intensity_range=tuple(self.light_intensity_range),
-                    color_variation=0.0,
-                    textures=[],
-                    color_temperature_range=tuple(self.light_color_temperature_range),
-                ),
+                self.light_event(),
                 choose_object_reference_forms(self.reference_weights),
             ],
         )
@@ -238,6 +240,23 @@ class CupPyramidEnvCfg(SingleArmFrankaTaskEnvCfg):
             self.min_cup_separation,
             SPAWN_Z,
             self.episode_seed_offset,
+        )
+
+    def light_event(self) -> EventTerm:
+        """The reset event that sets the light: uniform over the two ranges, or over ``light_cells`` when set."""
+        if self.light_cells is not None:
+            cells = tuple((tuple(i), tuple(t)) for i, t in self.light_cells)
+            return EventTerm(
+                func=randomize_light_cells,
+                mode="reset",
+                params={"asset_cfg": SceneEntityCfg("rect_light"), "cells": cells},
+            )
+        return randomize_light_conditions(
+            "rect_light",
+            intensity_range=tuple(self.light_intensity_range),
+            color_variation=0.0,
+            textures=[],
+            color_temperature_range=tuple(self.light_color_temperature_range),
         )
 
     # --- Hooks read by simulator.utils.lerobot_recorder (generic: any cfg may define them) ---------------
@@ -321,3 +340,14 @@ class CupPyramid3EnvCfg(CupPyramidEnvCfg):
     def __post_init__(self) -> None:
         super().__post_init__()
         self.episode_length_s = 70  # three pick-and-place cycles
+
+
+@configclass
+class CupPyramidLightGapEnvCfg(CupPyramidEnvCfg):
+    """The six-cup task with its light drawn only from the seven grid cells Base 100 left empty.
+
+    Everything else (start region, cups, text, episode length) is the recording setup of Base 100; with
+    Base 100 the episodes recorded with it cover all nine cells of the 2500-8000 x 3000-6500 K light grid.
+    """
+
+    light_cells: tuple | None = LIGHT_GAP_CELLS

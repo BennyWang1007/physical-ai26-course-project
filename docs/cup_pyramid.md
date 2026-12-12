@@ -10,7 +10,7 @@ a fresh uniform scatter and the policy builds the whole pyramid.
 
 | Item | Six cups | Three cups |
 |---|---|---|
-| Task id (recording) | `HCIS-CupPyramid-SingleArm-v0` | `HCIS-CupPyramid3-SingleArm-v0` |
+| Task id (recording) | `HCIS-CupPyramid-SingleArm-v0`; `HCIS-CupPyramid-LightGap-SingleArm-v0` (light from the seven grid cells Base 100 left empty, section 2.3) | `HCIS-CupPyramid3-SingleArm-v0` |
 | Cups | red, orange, yellow, green, blue, purple | red, green, blue |
 | Episode length | 130 s (the code policy needs about 75 s) | 70 s |
 | Eval files | `eval/cup_pyramid_eval.py`, `eval/cup_pyramid_ooc_eval.py`, `eval/cup_pyramid_perturbed_eval.py` | `eval/cup_pyramid3_eval.py` |
@@ -21,10 +21,10 @@ a fresh uniform scatter and the policy builds the whole pyramid.
 
 | File | Content |
 |---|---|
-| [`tasks/cup_pyramid/geometry.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/geometry.py) | Cup constants, slot layouts, start regions, success tolerances (with their derivation), the per-slot check `slots_filled` / `pyramid_ok`, the start-state samplers. No Isaac Lab import |
-| [`tasks/cup_pyramid/mdp.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/mdp.py) | Isaac Lab terms: cup state, success term `pyramid_settled`, one-off check `pyramid_built`, reset events |
-| [`tasks/cup_pyramid/cup_pyramid_env_cfg.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/cup_pyramid_env_cfg.py) | Scenes and env configurations `CupPyramidEnvCfg` (six cups) and `CupPyramid3EnvCfg` (three cups), dataset-column hooks |
-| [`tasks/cup_pyramid/__init__.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/__init__.py) | `gym.register` of both task ids |
+| [`tasks/cup_pyramid/geometry.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/geometry.py) | Cup constants, slot layouts, start regions, success tolerances (with their derivation), the per-slot check `slots_filled` / `pyramid_ok`, the start-state samplers, the light grid (`LIGHT_GRID_*`, `LIGHT_GAP_CELLS`, `sample_light_from_cells`). No Isaac Lab import |
+| [`tasks/cup_pyramid/mdp.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/mdp.py) | Isaac Lab terms: cup state, success term `pyramid_settled`, one-off check `pyramid_built`, reset events (cups, and the light-cell event `randomize_light_cells`) |
+| [`tasks/cup_pyramid/cup_pyramid_env_cfg.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/cup_pyramid_env_cfg.py) | Scenes and env configurations `CupPyramidEnvCfg` (six cups), `CupPyramidLightGapEnvCfg` (six cups, light-gap cells) and `CupPyramid3EnvCfg` (three cups), dataset-column hooks |
+| [`tasks/cup_pyramid/__init__.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/__init__.py) | `gym.register` of the three task ids |
 | [`datagen/state_machine/cup_pyramid.py`](../packages/simulator/src/simulator/datagen/state_machine/cup_pyramid.py) | The code policy `CupPyramidCodePolicy` (both layouts) |
 | [`assets/objects/speed_cups/`](../packages/simulator/assets/objects/speed_cups/) | The six cups (`cup_<colour>.usda`) |
 | [`scripts/assets/make_speed_cups.py`](../scripts/assets/make_speed_cups.py) | Generates the cups from scratch with `pxr`, reading the constants from `geometry.py` |
@@ -117,8 +117,25 @@ The regions are parameters of the reset event (`scatter_regions` of the env
 cfg), so eval files override them. The out-of-coverage region contains the
 training region, which covers 37 % of it.
 
-The light (`rect_light`) is randomized as in Cup Stacking: intensity
-4500–5500, colour temperature 5300–5900 K. The task text names the cups by
+The light (`rect_light`) is fixed for an episode and drawn at every reset.
+
+- `HCIS-CupPyramid-SingleArm-v0` draws it as in Cup Stacking: intensity
+  4500–5500, colour temperature 5300–5900 K (`light_intensity_range`,
+  `light_color_temperature_range`). Base 100 was recorded with it.
+- The proposal (A5) splits the light range 2500–8000 × 3000–6500 K into a
+  3 × 3 grid of equal cells (`geometry.light_grid_cells`; rows 2500–4333,
+  4333–6167, 6167–8000; columns 3000–4167, 4167–5333, 5333–6500 K). Base
+  100 falls only in cells (1, 1) and (1, 2) (middle intensity row, upper
+  two temperature columns).
+- `HCIS-CupPyramid-LightGap-SingleArm-v0` (`CupPyramidLightGapEnvCfg`)
+  sets `light_cells = geometry.LIGHT_GAP_CELLS`, the other seven cells. At
+  each reset `mdp.randomize_light_cells` picks one of them uniformly, then a
+  uniform point inside it, from a private `random.Random` seeded with
+  `--seed` and the light's name. Everything else is the recording setup of
+  Base 100. Episodes 101–200 of Base 200 were recorded with it, so Base 200
+  covers all nine cells.
+
+The task text names the cups by
 name ("red cup") or by colour ("red object"), each with weight 0.5, in
 training as in evaluation.
 
@@ -342,32 +359,51 @@ Entry Level tasks), so consecutive frames share each image.
 
 ### 4.1 Recorded Uniform datasets
 
-Both datasets are on the Hugging Face Hub (public, LeRobot v3.0) and were
-recorded with `HCIS-CupPyramid-SingleArm-v0` on Isaac Sim 5.1. The policy
-was the code policy of section 3, every episode is a success, and the
-distribution is Uniform (section 2.3).
+The datasets are on the Hugging Face Hub (public, LeRobot v3.0) and were
+recorded on Isaac Sim 5.1. The policy was the code policy of section 3,
+every episode is a success, and the distribution is Uniform (section 2.3).
+Pilot 10 and Base 100 were recorded with `HCIS-CupPyramid-SingleArm-v0`.
+Base 200 is Base 100 (its episodes 0–99, unchanged) followed by 100
+episodes recorded with `HCIS-CupPyramid-LightGap-SingleArm-v0`.
 
 | Dataset | Episodes | Frames | `--seed` | Episode seeds |
 |---|---|---|---|---|
 | [`LouisChang/cup_pyramid_pilot10`](https://huggingface.co/datasets/LouisChang/cup_pyramid_pilot10) | 10 | 45,047 | 0 | 0 + 101·k |
 | [`LouisChang/cup_pyramid_base100`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base100) | 100 | 449,727 | 100, 110, …, 190 (one per 10 episodes) | `seed`·1,000,003 + 101·k |
+| [`LouisChang/cup_pyramid_base200`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200) | 200 | 900,300 | Base 100, then 200, 210, …, 290 (one per 10 episodes) | `seed`·1,000,003 + 101·k |
 
 - **How it was recorded.**
   - Base 100 was recorded as ten 10-episode parts on 4 GPUs in parallel,
     with seed 100 + 10·c for part c.
+  - Base 200's new episodes were recorded the same way as parts c = 10–19
+    (seeds 200–290) on 2 GPUs. They were merged after Base 100.
   - The parts were merged in part order with
     `lerobot.datasets.aggregate.aggregate_datasets`.
   - The merged dataset was uploaded after every finished part.
+- **Light coverage of Base 200.** Episodes per cell of the 3 × 3 light grid
+  (section 2.3; rows are intensity, columns colour temperature):
+
+  | Intensity \ temperature | 3000–4167 K | 4167–5333 K | 5333–6500 K |
+  |---|---|---|---|
+  | 2500–4333 | 13 | 13 | 17 |
+  | 4333–6167 | 15 | 9 | 91 |
+  | 6167–8000 | 14 | 13 | 15 |
+
+  - The 9 and 91 in the middle row are Base 100.
+  - Episodes 100–199 all lie in the other seven cells: intensity
+    2585–7999, 3032–6464 K.
+  - Every cell has at least 9 episodes.
 - **Seeds.**
-  - No episode seed repeats within or across the two datasets.
+  - No episode seed repeats within or across the datasets.
   - No recording seed is 42, and none uses `EVAL_SEED_OFFSET`.
 - **Outcomes.**
   - Every episode ends with all 6 slots filled, after 4,294–4,725 frames
     (about 72–79 s).
-  - The code policy made no failed attempt in all 110 episodes.
-- **Label fix.** The data was recorded before the debounce fix of section
-  5. In 99 of the 110 episodes, every episode after the first of a
-  recording run, frames 0–4 of `factor.step_index` / `factor.slots_filled`
+  - The code policy made no failed attempt in all 210 episodes.
+- **Label fix.** Pilot 10 and Base 100 were recorded before the debounce
+  fix of section 5; the 100 new episodes of Base 200 were recorded after it
+  and start at (1, 0) without correction. In 99 of the 110 earlier
+  episodes, every episode after the first of a recording run, frames 0–4 of `factor.step_index` / `factor.slots_filled`
   still held the previous episode's final values (6, 6). These were
   corrected after recording to frame 5's values (1, 0), together with the
   per-episode and global stats of the two columns.
@@ -426,10 +462,10 @@ registers one `TASK_ID` for `scripts/rollout.py --task=<file>`.
 
 | File | Task id | Start | Light | Episode |
 |---|---|---|---|---|
-| `eval/cup_pyramid_eval.py` | `HCIS-CupPyramid-Eval-InCov-v0` | training region | 4500–5500, 5300–5900 K | 130 s |
-| `eval/cup_pyramid_ooc_eval.py` | `HCIS-CupPyramid-Eval-OutCov-v0` | out-of-coverage region | 2500–8000, 3000–6500 K | 130 s |
-| `eval/cup_pyramid_perturbed_eval.py` | `HCIS-CupPyramid-Eval-Perturbed-v0` | three random cups already on slots 1–3, the rest over the training region | 4500–5500, 5300–5900 K | 130 s |
-| `eval/cup_pyramid3_eval.py` | `HCIS-CupPyramid3-Eval-InCov-v0` | training region, three cups | 4500–5500, 5300–5900 K | 70 s |
+| `eval/cup_pyramid_eval.py` | `HCIS-CupPyramid-Eval-InCov-v0` | training region | 2500–8000, 3000–6500 K (the whole grid that Base 200 covers) | 130 s |
+| `eval/cup_pyramid_ooc_eval.py` | `HCIS-CupPyramid-Eval-OutCov-v0` | out-of-coverage region | 1500–10000, 2500–7500 K (wider than the grid on both axes) | 130 s |
+| `eval/cup_pyramid_perturbed_eval.py` | `HCIS-CupPyramid-Eval-Perturbed-v0` | three random cups already on slots 1–3, the rest over the training region | 2500–8000, 3000–6500 K | 130 s |
+| `eval/cup_pyramid3_eval.py` | `HCIS-CupPyramid3-Eval-InCov-v0` | training region, three cups | 4500–5500, 5300–5900 K (no three-cup light-gap data was recorded) | 70 s |
 
 All use the text weights 0.5 / 0.5 and the success term of section 2.5, and
 set `episode_seed_offset = EVAL_SEED_OFFSET`, so their start states differ

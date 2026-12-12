@@ -450,3 +450,58 @@ def test_debounce_per_env():
     st = geo.debounce_progress(None, torch.tensor([2, 5]), torch.tensor([1, 1]), 6)
     st = geo.debounce_progress(st, torch.tensor([3, 0]), torch.tensor([1, 2]), 6)  # env 1 restarted
     assert st.stable.tolist() == [2, 0]
+
+
+# --- Light coverage grid ---------------------------------------------------------------------------------
+
+
+def test_light_grid_cells_are_equal_thirds():
+    cells = geo.light_grid_cells()
+    assert len(cells) == 9
+    (i0, t0), (i2, t2) = cells[(0, 0)], cells[(2, 2)]
+    assert i0[0] == 2500.0 and i2[1] == 8000.0 and t0[0] == 3000.0 and t2[1] == 6500.0
+    assert cells[(1, 1)][0] == pytest.approx((2500 + 5500 / 3, 2500 + 2 * 5500 / 3))
+    assert cells[(1, 2)][1] == pytest.approx((3000 + 2 * 3500 / 3, 6500.0))
+
+
+def test_light_cell_index_edges_and_outside():
+    assert geo.light_cell_index(2500.0, 3000.0) == (0, 0)
+    assert geo.light_cell_index(8000.0, 6500.0) == (2, 2)  # the top edge belongs to the last cell
+    assert geo.light_cell_index(5000.0, 5600.0) == (1, 2)  # a typical Base 100 light
+    assert geo.light_cell_index(5000.0, 5300.0) == (1, 1)
+    assert geo.light_cell_index(2499.0, 4000.0) is None
+    assert geo.light_cell_index(5000.0, 6501.0) is None
+
+
+def test_base100_light_ranges_fall_in_the_base100_cells():
+    for i in (4500.0, 5500.0):
+        for t in (5300.0, 5900.0):
+            assert geo.light_cell_index(i, t) in geo.BASE100_LIGHT_CELLS
+
+
+def test_light_gap_cells_are_the_other_seven():
+    grid = geo.light_grid_cells()
+    assert len(geo.LIGHT_GAP_CELLS) == 7
+    gap_keys = {k for k, c in grid.items() if c in geo.LIGHT_GAP_CELLS}
+    assert gap_keys == set(grid) - set(geo.BASE100_LIGHT_CELLS)
+
+
+def test_sample_light_from_cells_stays_in_the_gap_and_covers_it():
+    import random
+
+    rng = random.Random(0)
+    seen = {}
+    for _ in range(2000):
+        i, t = geo.sample_light_from_cells(rng, geo.LIGHT_GAP_CELLS)
+        key = geo.light_cell_index(i, t)
+        assert key is not None and key not in geo.BASE100_LIGHT_CELLS
+        seen[key] = seen.get(key, 0) + 1
+    assert len(seen) == 7 and min(seen.values()) > 200  # about 2000 / 7 = 286 each
+
+
+def test_sample_light_from_cells_is_reproducible():
+    import random
+
+    a = [geo.sample_light_from_cells(random.Random("7:rect_light:cells"), geo.LIGHT_GAP_CELLS) for _ in range(3)]
+    b = [geo.sample_light_from_cells(random.Random("7:rect_light:cells"), geo.LIGHT_GAP_CELLS) for _ in range(3)]
+    assert a == b

@@ -5,7 +5,8 @@ with small offsets, and the other three are scattered over the training region. 
 outward along the row by U[0, 6 mm] (never inward: neighbouring bottom cups are only 4 mm apart) and
 across it by U[-6, 6] mm; slot 3 stands on the midpoint of the two plus its own U[-6, 6] mm across the
 row. The start states come from the same private, seeded RNG as the other resets
-(``geometry.sample_perturbed_start``). Light, task text and success term as in-coverage.
+(``geometry.sample_perturbed_start``). Light (the whole grid, 2500-8000 / 3000-6500 K), task text and success
+term as in-coverage.
 
     python scripts/rollout.py --task=eval/cup_pyramid_perturbed_eval.py ...
 """
@@ -16,7 +17,13 @@ from isaaclab.utils import configclass
 from isaaclab.utils.seed import configure_seed
 
 from simulator.tasks.cup_pyramid.cup_pyramid_env_cfg import CupPyramidEnvCfg
-from simulator.tasks.cup_pyramid.geometry import EVAL_SEED_OFFSET, SPAWN_Z, TRAIN_REGIONS
+from simulator.tasks.cup_pyramid.geometry import (
+    EVAL_SEED_OFFSET,
+    LIGHT_GRID_INTENSITY,
+    LIGHT_GRID_TEMPERATURE,
+    SPAWN_Z,
+    TRAIN_REGIONS,
+)
 from simulator.tasks.cup_pyramid.mdp import reset_cups_perturbed
 
 configure_seed(42)
@@ -27,8 +34,9 @@ class CupPyramidEvalPerturbedEnvCfg(CupPyramidEnvCfg):
     scatter_regions: tuple[tuple[float, float, float, float], ...] = TRAIN_REGIONS
     # Evaluation starts never coincide with recorded training starts (see geometry.EVAL_SEED_OFFSET).
     episode_seed_offset: int = EVAL_SEED_OFFSET
-    light_intensity_range: tuple[float, float] = (4500.0, 5500.0)
-    light_color_temperature_range: tuple[float, float] = (5300.0, 5900.0)
+    # The full light grid that Base 200 covers (Base 100: cells (1, 1) and (1, 2); episodes 101-200: the rest).
+    light_intensity_range: tuple[float, float] = LIGHT_GRID_INTENSITY
+    light_color_temperature_range: tuple[float, float] = LIGHT_GRID_TEMPERATURE
     reference_weights: dict[str, float] = {"name": 0.5, "color": 0.5}
     slot_x_offset_max: float = 0.006  # m, outward only, slots 1 and 2
     slot_y_offset_max: float = 0.006  # m, either way, slots 1, 2 and 3
