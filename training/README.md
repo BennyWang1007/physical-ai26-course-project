@@ -13,7 +13,9 @@ training/
 │   ├── act.env
 │   └── diffusion.env
 ├── runs/            # 一個 run 一個檔：輸入設定 + 輸出結果（含 HF repo、tag、commit）
-└── tools/runs.py    # submit / collect / upload / summary
+└── tools/
+    ├── runs.py          # submit / collect / upload / summary
+    └── probe_vision.py  # offline check: does a policy use its camera images?
 ```
 
 ## 模型清單
@@ -80,6 +82,7 @@ python scripts/rollout.py --policy_type=lerobot-act \
 - rollout 結果請回報 run 名稱和 tag（例如 `cup_pyramid-e1-act-base100 @ 50k`），我們填進該 run 檔的 `result.rollout`。
 - 要保存影片、軌跡和 metrics（成功/失敗分資料夾）就用 `scripts/infer.py`／`scripts/infer.sbatch`，見 [docs/infer.md](../docs/infer.md)。輸出在 `outputs/infer/`。
 - **Isaac Sim 5.x 只能在 cp16、cp18 跑**，其他節點的 driver 不相容；`infer.sbatch` 已排除其他節點。
+- 不用模擬器也能先檢查 policy 有沒有用到影像：`python training/tools/probe_vision.py --ckpt <pretrained_model> --repo <資料集> --root <本機路徑> --out <json>`，比較換成別集影像、換 state、黑畫面時預測的變化（`--first_episode` 可挑訓練沒看過的集）。
 
 ## 命名規則
 
