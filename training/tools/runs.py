@@ -39,6 +39,7 @@ SMI_LINE = re.compile(r"^\S+ \S+, (\d+) MiB, \d+ %$")
 
 
 TASKS = ("cup_stacking", "cup_pyramid")  # Entry, Advanced
+DEFAULT_SAVE_FREQ = 10_000  # a checkpoint every 10k steps: 100k steps -> 10 checkpoints (10k ... 100k)
 
 
 def load(path: Path) -> dict:
@@ -101,7 +102,7 @@ def cmd_submit(path: Path, dry_run: bool, sbatch_args: list[str]) -> None:
         "POLICY": run["policy"],
         "OUTPUT_DIR": str(output_dir(run).relative_to(ROOT)),
         "STEPS": str(train["steps"]),
-        "SAVE_FREQ": str(train.get("save_freq", train["steps"])),
+        "SAVE_FREQ": str(min(train.get("save_freq", DEFAULT_SAVE_FREQ), train["steps"])),
         "BATCH_SIZE": str(train.get("batch_size", 8)),
         "SEED": str(train.get("seed", 1000)),
         "EXTRA_ARGS": " ".join(train.get("extra_args") or []),

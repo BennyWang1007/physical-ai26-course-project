@@ -98,6 +98,7 @@ python scripts/rollout.py --policy_type=lerobot-act \
 ## 鎖定的設定
 
 - 所有 run：影像增強開（`--dataset.image_transforms.enable=true`）、seed 1000、batch 8、`--policy.push_to_hub=false`。
+- **每 10k step 存一個 checkpoint**（`train.save_freq` 預設 10000；100k → 10k、20k … 100k 共 10 個），比較 rollout 時可以挑中間的步數。一個 checkpoint 的大小：ACT 約 0.6 GB，DP 約 3 GB（100k 的 DP run 約 30 GB）。要清空間時先刪掉不要的 `training_state/`（只有接續訓練才用得到）。
 - **W&B 目前關閉**：兩人的 W&B 帳號都有問題，正在等客服處理。loss 先從 Slurm log 看（`collect` 會記最終 loss）；帳號恢復後在 run 檔 `train.extra_args` 加 `--wandb.enable=true`。
 - 各 policy 的參數在 `policies/*.env`。**E1 選定模型後這兩個檔就不再改**（proposal B3：E2、E3 只換 dataset）；只有某個 run 要的差異（例如 E4 掃 chunk 長度）寫在該 run 檔的 `train.extra_args`。
 - torchcodec 需要 FFmpeg 4–7 的共享函式庫：`conda create -p $HOME/envs/ffmpeg7 -c conda-forge --override-channels ffmpeg=7.1`，`train.sbatch` 會自動加進 `LD_LIBRARY_PATH`；不想裝就設 `VIDEO_BACKEND=pyav`（較慢）。

@@ -8,7 +8,8 @@
 #   REPO              HF dataset repo id (required)
 #   POLICY            act or diffusion; reads training/policies/$POLICY.env (required)
 #   OUTPUT_DIR        default outputs/train/$RUN (relative to the repo root)
-#   STEPS, SAVE_FREQ, BATCH_SIZE, SEED
+#   STEPS, BATCH_SIZE, SEED
+#   SAVE_FREQ         checkpoint every N steps (default 10000, so 100k steps keep 10 checkpoints; capped at STEPS)
 #   DATASET_ROOT      local copy of the dataset (optional; keep it in $HOME, it reads faster)
 #   DATASET_REVISION  HF dataset commit (optional)
 #   VIDEO_BACKEND     torchcodec (default) or pyav
@@ -17,6 +18,8 @@
 #   EXTRA_ARGS        extra lerobot-train arguments, appended last so they override the defaults
 #SBATCH -p devq
 #SBATCH --gres=shard:nvidia_geforce_rtx_4090:12
+# cp17: its 4090s fail ("Unable to determine the device handle"), so never schedule there.
+#SBATCH --exclude=cp17
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=12:00:00
@@ -28,7 +31,8 @@ set -euo pipefail
 : "${POLICY:?set POLICY to act or diffusion}"
 OUTPUT_DIR=${OUTPUT_DIR:-outputs/train/$RUN}
 STEPS=${STEPS:-200}
-SAVE_FREQ=${SAVE_FREQ:-$STEPS}
+SAVE_FREQ=${SAVE_FREQ:-10000}
+(( SAVE_FREQ > STEPS )) && SAVE_FREQ=$STEPS  # short runs (smoke tests) still save the last step
 BATCH_SIZE=${BATCH_SIZE:-8}
 SEED=${SEED:-1000}
 VIDEO_BACKEND=${VIDEO_BACKEND:-torchcodec}
