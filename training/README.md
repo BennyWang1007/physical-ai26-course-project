@@ -54,6 +54,8 @@ python scripts/rollout.py --policy_type=lerobot-act \
 - `--policy_type` 依 policy 欄：`act` → `lerobot-act`，`diffusion` → `lerobot-diffusion`。
 - 每個 repo 首頁（model card）也寫了這兩行指令、訓練資料和設定。
 - rollout 結果請回報 run 名稱和 tag（例如 `cup_pyramid-e1-act-base100 @ 50k`），我們填進該 run 檔的 `result.rollout`。
+- 要保存影片、軌跡和 metrics（成功/失敗分資料夾）就用 `scripts/infer.py`／`scripts/infer.sbatch`，見 [docs/infer.md](../docs/infer.md)。輸出在 `outputs/infer/`。
+- **Isaac Sim 5.x 只能在 cp16、cp18 跑**，其他節點的 driver 不相容；`infer.sbatch` 已排除其他節點。
 
 ## 命名規則
 
