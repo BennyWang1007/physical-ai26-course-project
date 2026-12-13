@@ -55,8 +55,8 @@ Grasp failures cluster where the **blue cup starts at low x and high y**.
 
 ## Files
 
-The rollout output is not in git (`outputs/` is ignored). On the HPC it is at `/mnt/bapve/thome/dfhuang/physical-ai26-course-project/outputs/infer/cup_stacking-entry-act-cup-basic-v2-200@100k/cup_stacking_eval_seed42_20261213-132427/`. A copy is in srgu's repo at the same relative path; only that copy has `failure_classification.csv`.
+The rollout output is not in git (`outputs/` is ignored). On the HPC it is at `/mnt/bapve/thome/dfhuang/physical-ai26-course-project/outputs/infer/cup_stacking-entry-act-cup-basic-v2-200@100k/cup_stacking_eval_seed42_20261213-132427/`.
 
-- `failure_classification.csv`: category, evidence, start conditions and video note for every failure
+- `cup_stacking-entry-act-cup-basic-v2-200_100k_failure_classification.csv` (in this folder, in git): category, evidence, start conditions and video note for every failure
 - `rollout.jsonl`, `episodes.csv`, `summary.json`: rollout log and metrics
 - `fail/epXXX/video.mp4`: failure videos
