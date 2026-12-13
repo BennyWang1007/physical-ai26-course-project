@@ -30,3 +30,19 @@ result:
   wall_time: '10:52:43'
   gpu: NVIDIA GeForce RTX 4090
   peak_gpu_mem_mib: 6676
+  rollout:
+  - tag: 100k
+    eval: eval/cup_stacking_eval.py
+    script: scripts/infer.py
+    episodes: 100
+    seed: 42
+    succeeded: 71
+    success_rate: 0.71
+    wilson_95: [0.615, 0.790]
+    failures: 29 timeout
+    slurm_job: 831205
+    node: cp18
+    date: '2026-12-13'
+    output: outputs/infer/cup_stacking-entry-dp-cup-basic-v2-200@100k/cup_stacking_eval_seed42_20261213-170550
+    note: config.json resize_shape/crop_ratio restored from train_config.json (old rollout.py had stripped them; the
+      earlier 0/50 was invalid)
