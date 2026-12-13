@@ -1,0 +1,24 @@
+run: cup_stacking-entry-act-cup-basic-v3-200
+owner: dfhuang
+experiment: Entry
+task: cup_stacking
+policy: act
+dataset:
+  repo_id: luluboy/cup-basic-v3-200
+  revision: 123714ded4b167b33281ebbd5309ddca493f8ab5
+train:
+  steps: 100000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: shard:nvidia_geforce_rtx_4090:12
+  time: '10:00:00'
+note: Same settings as cup_stacking-entry-act-cup-basic-v2-200; only the dataset changes
+  to cup-basic-v3-200 (200 episodes, ~16 s each, 190,100 frames vs 119,000 in v2).
+  ACT and DP trained in parallel; rollout planned at 60k and 100k.
+result:
+  status: queued
+  slurm_job: 831233
+  code_commit: e81c2cc
