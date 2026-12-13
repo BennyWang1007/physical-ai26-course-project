@@ -1,0 +1,32 @@
+run: cup_stacking-entry-dp-cup-basic-v2-200
+owner: dfhuang
+experiment: Entry
+task: cup_stacking
+policy: diffusion
+dataset:
+  repo_id: luluboy/cup-basic-v2-200
+  revision: 6ae8e92514cd2063c5c391bba71a5df27211a10a
+train:
+  steps: 100000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: shard:nvidia_geforce_rtx_4090:16
+  time: 1-00:00:00
+note: Diffusion Policy on the same data and settings as cup_stacking-entry-act-cup-basic-v2-200,
+  for an ACT vs DP comparison. Queued after that run's rollout (one job at a time).
+  First attempt (job 830879) had NaN loss from step 100 and was cancelled at ~38K;
+  the NaN did not reproduce in debug runs (likely a one-off GPU fault), so the run
+  was restarted.
+result:
+  status: done
+  slurm_job: 831043
+  code_commit: 36b40b6
+  log: logs/cup_stacking-entry-dp-cup-basic-v2-200_831043.out
+  logged_steps: 100000
+  final_loss: 0.001
+  wall_time: '10:52:43'
+  gpu: NVIDIA GeForce RTX 4090
+  peak_gpu_mem_mib: 6676
