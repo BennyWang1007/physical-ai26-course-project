@@ -18,8 +18,8 @@
 #   EXTRA_ARGS        extra lerobot-train arguments, appended last so they override the defaults
 #SBATCH -p devq
 #SBATCH --gres=shard:nvidia_geforce_rtx_4090:12
-# cp17: its 4090s fail ("Unable to determine the device handle"), so never schedule there.
-#SBATCH --exclude=cp17
+# cp17: its 4090s fail ("Unable to determine the device handle"); cp14: blacklisted for now (contention, NaN run).
+#SBATCH --exclude=cp14,cp17
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=12:00:00
@@ -73,4 +73,22 @@ lerobot-train \
   --num_workers="${SLURM_CPUS_PER_TASK:-8}" \
   --output_dir="$OUTPUT_DIR" --job_name="$RUN" \
   --wandb.enable=false \
-  ${EXTRA_ARGS:-}
+  ${EXTRA_ARGS:-} &
+TRAIN_PID=$!
+
+# NaN watchdog: a NaN loss never recovers, so stop the run at the first "loss:nan" line instead of
+# training on for hours. The job then ends FAILED and the log says why.
+LOG_FILE=$(scontrol show job "${SLURM_JOB_ID:-0}" 2>/dev/null | sed -n 's/^ *StdOut=//p')
+if [[ -n "$LOG_FILE" ]]; then
+  (
+    while kill -0 "$TRAIN_PID" 2>/dev/null; do
+      if grep -q "loss:nan" "$LOG_FILE"; then
+        echo "NaN watchdog: loss became NaN ($(grep -m1 -o 'step:[^ ]* .*loss:nan' "$LOG_FILE" | cut -c1-80)); stopping the run"
+        kill -TERM "$TRAIN_PID"
+        exit 0
+      fi
+      sleep 60
+    done
+  ) &
+fi
+wait "$TRAIN_PID"
