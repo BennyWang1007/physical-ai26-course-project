@@ -15,8 +15,16 @@ train:
 slurm:
   gres: gpu:nvidia_geforce_rtx_4090:1
   time: 2-00:00:00
-note: 200-episode dataset, 100k steps, checkpoint every 10k (10 checkpoints).
+note: '200-episode dataset, 100k steps, checkpoint every 10k (10 checkpoints). Rerun:
+  the first try (job 831095, cp14) had loss NaN from step 100; not reproducible offline
+  (150 steps on the same config train fine).'
 result:
-  status: queued
-  slurm_job: 831095
-  code_commit: 226f205
+  status: done
+  slurm_job: 831201
+  code_commit: 80c19cf
+  log: logs/cup_pyramid-e1-dp-base200_831201.out
+  logged_steps: 100000
+  final_loss: 0.002
+  wall_time: 05:19:39
+  gpu: NVIDIA GeForce RTX 4090
+  peak_gpu_mem_mib: 6596

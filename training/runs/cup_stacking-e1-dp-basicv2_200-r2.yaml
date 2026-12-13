@@ -1,0 +1,31 @@
+run: cup_stacking-e1-dp-basicv2_200-r2
+owner: benny
+experiment: E1
+task: cup_stacking
+policy: diffusion
+dataset:
+  repo_id: luluboy/cup-basic-v2-200
+  revision: 6ae8e92514cd2063c5c391bba71a5df27211a10a
+train:
+  steps: 100000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:1
+  time: 2-00:00:00
+note: 'Same settings as cup_stacking-e1-dp-basicv2_200, started again off cp14 (the
+  first run there was slow from contention). Stopped at step 90k while saving: the
+  thome quota was full. Superseded by cup_stacking-e1-dp-basicv2_200, which finished;
+  not evaluated.'
+result:
+  status: failed
+  slurm_job: 831202
+  code_commit: 80c19cf
+  log: logs/cup_stacking-e1-dp-basicv2_200-r2_831202.out
+  logged_steps: 90000
+  final_loss: 0.001
+  wall_time: 06:39:30
+  gpu: NVIDIA GeForce RTX 3090
+  peak_gpu_mem_mib: 6554
