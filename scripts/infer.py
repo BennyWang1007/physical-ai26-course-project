@@ -156,7 +156,7 @@ parser.add_argument(
     "--policy_checkpoint_path",
     type=str,
     required=True,
-    help="Path to the local LeRobot checkpoint.",
+    help="Path to the local LeRobot checkpoint, or several separated by commas (Isaac Sim starts once; each is evaluated on the same episodes).",
 )
 parser.add_argument(
     "--debug_policy_shapes",
@@ -617,10 +617,9 @@ def _light_ranges(env_cfg) -> dict:
     return ranges
 
 
-def make_run_writer(env_cfg, task_id: str, env, policy) -> tuple[RunWriter, RolloutLogWriter]:
+def make_run_writer(env_cfg, task_id: str, env, policy, checkpoint: str, run_name: str) -> tuple[RunWriter, RolloutLogWriter]:
     """Create the run folder with config.json and rollout.jsonl (same format as scripts/rollout.py)."""
     eval_file = _repo_relative(inspect.getsourcefile(type(env_cfg)))
-    run_name = args_cli.run_name or _default_run_name(args_cli.policy_checkpoint_path)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     root = _Path(args_cli.output_dir) / run_name / f"{_Path(eval_file).stem}_seed{args_cli.seed}_{stamp}"
     pcfg = policy.policy.config
@@ -630,8 +629,8 @@ def make_run_writer(env_cfg, task_id: str, env, policy) -> tuple[RunWriter, Roll
         "eval_file": eval_file,
         "eval_sha256": file_sha256(eval_file),
         "seed": args_cli.seed,
-        "checkpoint": os.path.abspath(args_cli.policy_checkpoint_path),
-        "checkpoint_hf_revision": _hf_revision(args_cli.policy_checkpoint_path),
+        "checkpoint": os.path.abspath(checkpoint),
+        "checkpoint_hf_revision": _hf_revision(checkpoint),
         "policy": {
             "type": args_cli.policy_type,
             "chunk_size": getattr(pcfg, "chunk_size", None),
@@ -655,7 +654,7 @@ def make_run_writer(env_cfg, task_id: str, env, policy) -> tuple[RunWriter, Roll
         "eval_sha256": config["eval_sha256"],
         "task": task_id,
         "seed": args_cli.seed,
-        "checkpoint": args_cli.policy_checkpoint_path,
+        "checkpoint": checkpoint,
         "num_envs": args_cli.num_envs,
         "episode_length_s": env_cfg.episode_length_s,
         "robot_base": asset_pose(env.scene, "robot"),
@@ -664,6 +663,22 @@ def make_run_writer(env_cfg, task_id: str, env, policy) -> tuple[RunWriter, Roll
     rollout_log = RolloutLogWriter(root / "rollout.jsonl", header)
     print(f"[infer] output folder: {root}", flush=True)
     return writer, rollout_log
+
+
+def restart_randomization(env, env_cfg) -> None:
+    """Put every source of episode randomness back to its state right after gym.make, so that each checkpoint of
+    a multi-checkpoint run sees the same episodes as a fresh process would: the global seeds, the private RNGs of
+    class-based event terms (light, reference forms; they seed themselves in __init__), and the Cup Pyramid
+    per-env reset counters that its episode seeds are derived from."""
+    env.seed(args_cli.seed)
+    for cfgs in getattr(env.event_manager, "_mode_class_term_cfgs", {}).values():
+        for term_cfg in cfgs:
+            term = term_cfg.func
+            if hasattr(term, "_rng"):
+                type(term).__init__(term, term_cfg, env)
+    for attr in ("_cup_pyramid_reset_count", "_cup_pyramid_progress", "_cup_pyramid_progress_step"):
+        if hasattr(env, attr):
+            setattr(env, attr, None)
 
 
 def main():
@@ -701,196 +716,234 @@ def main():
         obs_dict, _ = env.reset()
     print("[infer] env.reset() returned", flush=True)
 
-    def instructions():
-        """The task text per env after a reset: --policy_language_instruction for all, or each env's own text."""
-        if args_cli.policy_language_instruction is not None:
-            return args_cli.policy_language_instruction
-        if hasattr(env_cfg, "task_text"):
-            return [env_cfg.task_text(env, e) for e in range(env.num_envs)]
-        return getattr(env_cfg, "task_description", None)
+    checkpoints = [c.strip() for c in args_cli.policy_checkpoint_path.split(",") if c.strip()]
+    names = [n.strip() for n in (args_cli.run_name or "").split(",") if n.strip()]
+    if names and len(names) != len(checkpoints):
+        raise ValueError(f"--run_name has {len(names)} names for {len(checkpoints)} checkpoints.")
+    names = names or [_default_run_name(c) for c in checkpoints]
 
-    language_instruction = instructions()
-    policy_obs_dict = preprocess_obs_dict(obs_dict["policy"], language_instruction)
-    camera_infos = get_camera_infos(env, policy_obs_dict)
-    print(f"[infer] camera_infos = {camera_infos}; loading policy...", flush=True)
+    def evaluate(checkpoint: str, run_name: str) -> dict:
+        def instructions():
+            """The task text per env after a reset: --policy_language_instruction for all, or each env's own text."""
+            if args_cli.policy_language_instruction is not None:
+                return args_cli.policy_language_instruction
+            if hasattr(env_cfg, "task_text"):
+                return [env_cfg.task_text(env, e) for e in range(env.num_envs)]
+            return getattr(env_cfg, "task_description", None)
 
-    policy = LeRobotSyncPolicy(
-        policy_type=get_policy_type(args_cli.policy_type),
-        pretrained_name_or_path=args_cli.policy_checkpoint_path,
-        camera_infos=camera_infos,
-        actions_per_chunk=args_cli.policy_action_horizon,
-        device=args_cli.device,
-        debug_policy_shapes=args_cli.debug_policy_shapes,
-    )
-
-    with torch.inference_mode():
-        run, rollout_log = make_run_writer(env_cfg, task_id, env, policy)
-
-    rate_limiter = None if args_cli.no_rate_limit else RateLimiter(args_cli.step_hz)
-    controller = None
-    if not args_cli.headless:
-        controller = Controller()
-        controller.reset()
-        setup_dual_viewports()
-
-    # What is recorded each step.
-    object_names = [n for n in getattr(env_cfg, "tracked_object_names", []) if n in env.scene.rigid_objects]
-    has_progress = hasattr(env_cfg, "task_progress")
-    num_task_steps = getattr(env_cfg, "num_task_steps", None) if has_progress else None
-    object_references = getattr(env_cfg, "object_references", None)
-    step_dt = float(env.step_dt)
-    frame_every = max(1, round(1.0 / (step_dt * args_cli.video_fps)))
-    video_fps = 1.0 / (step_dt * frame_every)
-    cam_front = "front" if "front" in camera_infos else next(iter(camera_infos))
-    cam_wrist = "wrist" if "wrist" in camera_infos else None
-    print(
-        f"[infer] video={args_cli.video} at {video_fps:.1f} fps (every {frame_every} steps), "
-        f"objects={object_names}, progress={'yes' if has_progress else 'no'}",
-        flush=True,
-    )
-
-    def episode_seed(e: int) -> int | None:
-        if hasattr(env_cfg, "episode_seed"):
-            return int(env_cfg.episode_seed(env, e))
-        return None
-
-    # Parallel evaluation as in scripts/rollout.py: num_envs episodes per synchronized round; each env's
-    # FIRST outcome is latched via done_mask, and nothing of an env is recorded after it is done (IsaacLab
-    # auto-resets it in the same step).
-    num_envs = env.num_envs
-    success_count, episodes_done = 0, 0
-    run_start = time.time()
-    needs_reset = False
-    while simulation_app.is_running():
-        if episodes_done >= max_episode_count:
-            break
-        batch = min(num_envs, max_episode_count - episodes_done)
-        print(f"[infer] episodes {episodes_done + 1}-{episodes_done + batch} of {max_episode_count} ({num_envs} env(s))", flush=True)
-
-        if needs_reset:
-            with torch.inference_mode():
-                obs_dict, _ = env.reset()
-        needs_reset = True
+        restart_randomization(env, env_cfg)
         with torch.inference_mode():
-            round_factors = start_factors(env.scene, env_cfg, range(batch))
+            obs_dict, _ = env.reset()
         language_instruction = instructions()
-        seeds = [episode_seed(e) for e in range(batch)]
-        policy.reset()
-        if controller:
+        policy_obs_dict = preprocess_obs_dict(obs_dict["policy"], language_instruction)
+        camera_infos = get_camera_infos(env, policy_obs_dict)
+        print(f"[infer] camera_infos = {camera_infos}; loading policy {checkpoint} ...", flush=True)
+
+        policy = LeRobotSyncPolicy(
+            policy_type=get_policy_type(args_cli.policy_type),
+            pretrained_name_or_path=checkpoint,
+            camera_infos=camera_infos,
+            actions_per_chunk=args_cli.policy_action_horizon,
+            device=args_cli.device,
+            debug_policy_shapes=args_cli.debug_policy_shapes,
+        )
+
+        with torch.inference_mode():
+            run, rollout_log = make_run_writer(env_cfg, task_id, env, policy, checkpoint, run_name)
+
+        rate_limiter = None if args_cli.no_rate_limit else RateLimiter(args_cli.step_hz)
+        controller = None
+        if not args_cli.headless:
+            controller = Controller()
             controller.reset()
-        recorders = [
-            run.new_episode(episodes_done + e, e, video_fps=video_fps, video_scale=args_cli.video_scale, num_task_steps=num_task_steps)
-            for e in range(batch)
-        ]
-        done_mask = torch.zeros(num_envs, dtype=torch.bool, device=env.device)
-        success_mask = torch.zeros(num_envs, dtype=torch.bool, device=env.device)
-        round_start = time.time()
-        step = 0
+            setup_dual_viewports()
 
-        while simulation_app.is_running():
-            with torch.inference_mode():
-                if controller and controller.reset_state:
-                    controller.reset()
-                    break
-
-                policy_obs_dict = preprocess_obs_dict(obs_dict["policy"], language_instruction)
-                t0 = time.perf_counter()
-                actions = policy.get_action(policy_obs_dict)
-                infer_ms = (time.perf_counter() - t0) * 1000.0
-
-                # Record what the policy saw and did at this step, for every env still running.
-                active = [e for e in range(batch) if not bool(done_mask[e])]
-                if active:
-                    state = policy_obs_dict["joint_pos"].cpu().numpy()
-                    origins = env.scene.env_origins
-                    if object_names:
-                        pos = torch.stack(
-                            [env.scene[n].data.root_pos_w - origins for n in object_names], dim=1
-                        ).cpu().numpy()
-                        quat = torch.stack([env.scene[n].data.root_quat_w for n in object_names], dim=1).cpu().numpy()
-                    else:
-                        pos = quat = np.zeros((num_envs, 0, 3))
-                    progress = env_cfg.task_progress(env).cpu().numpy() if has_progress else None
-                    act_np = actions.numpy()
-                    take_frame = step % frame_every == 0
-                    if take_frame:
-                        front = policy_obs_dict[cam_front].cpu().numpy().astype(np.uint8)
-                        wrist = policy_obs_dict[cam_wrist].cpu().numpy().astype(np.uint8) if cam_wrist else None
-                    for e in active:
-                        rec = recorders[e]
-                        p = int(progress[e]) if progress is not None else None
-                        rec.add_step(step * step_dt, state[e], act_np[e], pos[e], quat[e], p, infer_ms)
-                        if take_frame:
-                            text = f"ep{episodes_done + e:03d}  t={step * step_dt:5.1f}s"
-                            if p is not None:
-                                text += f"  progress {p}/{num_task_steps}"
-                            text += "  grip " + ("close" if act_np[e, 7] < 0 else "open")
-                            rec.add_frame(front[e], wrist[e] if wrist is not None else None, text)
-
-                obs_dict, _, reset_terminated, reset_time_outs, _ = env.step(actions.to(env.device))
-                step += 1
-
-                newly_done = (reset_terminated | reset_time_outs) & ~done_mask
-                success_mask |= reset_terminated & newly_done
-                done_mask |= reset_terminated | reset_time_outs
-                if bool(done_mask[:batch].all()):
-                    break
-                if rate_limiter:
-                    rate_limiter.sleep(env)
-
-        round_wall = time.time() - round_start
-        for e in range(batch):
-            status = "succeeded" if success_mask[e] else "failed" if done_mask[e] else "aborted"
-            instruction = language_instruction[e] if isinstance(language_instruction, list) else language_instruction
-            rollout_log.write_episode(episodes_done + e, status, round_factors[e], instruction)
-            row = run.finish_episode(
-                recorders[e],
-                status=status,
-                step_dt=step_dt,
-                episode_seed=seeds[e],
-                factors=round_factors[e],
-                instruction=instruction,
-                form=instruction_form(instruction, object_references),
-                object_names=object_names,
-                wall_time_s=round_wall,
-            )
-            print(
-                f"[infer] ep{episodes_done + e:03d} {status:9s} {row['duration_s']:6.1f}s"
-                + (f" progress {row['progress_max']}/{num_task_steps}" if row.get("progress_max") is not None else "")
-                + (f" tags={row['failure_tags']}" if row["failure_tags"] else ""),
-                flush=True,
-            )
-        rollout_log.flush()
-
-        round_success = int(success_mask[:batch].sum().item())
-        success_count += round_success
-        episodes_done += batch
+        # What is recorded each step.
+        object_names = [n for n in getattr(env_cfg, "tracked_object_names", []) if n in env.scene.rigid_objects]
+        has_progress = hasattr(env_cfg, "task_progress")
+        num_task_steps = getattr(env_cfg, "num_task_steps", None) if has_progress else None
+        object_references = getattr(env_cfg, "object_references", None)
+        step_dt = float(env.step_dt)
+        frame_every = max(1, round(1.0 / (step_dt * args_cli.video_fps)))
+        video_fps = 1.0 / (step_dt * frame_every)
+        cam_front = "front" if "front" in camera_infos else next(iter(camera_infos))
+        cam_wrist = "wrist" if "wrist" in camera_infos else None
         print(
-            f"[infer] cumulative success rate: {success_count / episodes_done:.3f} [{success_count}/{episodes_done}]",
+            f"[infer] video={args_cli.video} at {video_fps:.1f} fps (every {frame_every} steps), "
+            f"objects={object_names}, progress={'yes' if has_progress else 'no'}",
             flush=True,
         )
 
-    rollout_log.close()
-    run.cleanup()
-    run.contact_sheet()
-    summary = run.summary(light_ranges=_light_ranges(env_cfg), wall_time_s=time.time() - run_start, step_dt=step_dt)
-    lo, hi = summary["success_rate_wilson95"]
-    rate = summary["success_rate"]
-    print(
-        f"[infer] Final success rate: {rate if rate is None else f'{rate:.3f}'} "
-        f"[{summary['successes']}/{summary['episodes_finished']}], Wilson 95% CI [{lo:.3f}, {hi:.3f}]",
-        flush=True,
-    )
-    print(f"[infer] failure tags: {summary['failure_tags']}", flush=True)
-    print(f"[infer] wrote {run.root} ({summary['disk_mb']} MB)", flush=True)
-    print(
-        f"[infer] coverage check: uv run python scripts/store.py compare --store stores/<repo_name> "
-        f"--spec <your spec>.ttl --rollout-log {rollout_log.path}",
-        flush=True,
-    )
+        def episode_seed(e: int) -> int | None:
+            if hasattr(env_cfg, "episode_seed"):
+                return int(env_cfg.episode_seed(env, e))
+            return None
+
+        # Parallel evaluation as in scripts/rollout.py: num_envs episodes per synchronized round; each env's
+        # FIRST outcome is latched via done_mask, and nothing of an env is recorded after it is done (IsaacLab
+        # auto-resets it in the same step).
+        num_envs = env.num_envs
+        success_count, episodes_done = 0, 0
+        run_start = time.time()
+        needs_reset = False
+        while simulation_app.is_running():
+            if episodes_done >= max_episode_count:
+                break
+            batch = min(num_envs, max_episode_count - episodes_done)
+            print(f"[infer] episodes {episodes_done + 1}-{episodes_done + batch} of {max_episode_count} ({num_envs} env(s))", flush=True)
+
+            if needs_reset:
+                with torch.inference_mode():
+                    obs_dict, _ = env.reset()
+            needs_reset = True
+            with torch.inference_mode():
+                round_factors = start_factors(env.scene, env_cfg, range(batch))
+            language_instruction = instructions()
+            seeds = [episode_seed(e) for e in range(batch)]
+            policy.reset()
+            if controller:
+                controller.reset()
+            recorders = [
+                run.new_episode(episodes_done + e, e, video_fps=video_fps, video_scale=args_cli.video_scale, num_task_steps=num_task_steps)
+                for e in range(batch)
+            ]
+            done_mask = torch.zeros(num_envs, dtype=torch.bool, device=env.device)
+            success_mask = torch.zeros(num_envs, dtype=torch.bool, device=env.device)
+            round_start = time.time()
+            step = 0
+
+            while simulation_app.is_running():
+                with torch.inference_mode():
+                    if controller and controller.reset_state:
+                        controller.reset()
+                        break
+
+                    policy_obs_dict = preprocess_obs_dict(obs_dict["policy"], language_instruction)
+                    t0 = time.perf_counter()
+                    actions = policy.get_action(policy_obs_dict)
+                    infer_ms = (time.perf_counter() - t0) * 1000.0
+
+                    # Record what the policy saw and did at this step, for every env still running.
+                    active = [e for e in range(batch) if not bool(done_mask[e])]
+                    if active:
+                        state = policy_obs_dict["joint_pos"].cpu().numpy()
+                        origins = env.scene.env_origins
+                        if object_names:
+                            pos = torch.stack(
+                                [env.scene[n].data.root_pos_w - origins for n in object_names], dim=1
+                            ).cpu().numpy()
+                            quat = torch.stack([env.scene[n].data.root_quat_w for n in object_names], dim=1).cpu().numpy()
+                        else:
+                            pos = quat = np.zeros((num_envs, 0, 3))
+                        progress = env_cfg.task_progress(env).cpu().numpy() if has_progress else None
+                        act_np = actions.numpy()
+                        take_frame = step % frame_every == 0
+                        if take_frame:
+                            front = policy_obs_dict[cam_front].cpu().numpy().astype(np.uint8)
+                            wrist = policy_obs_dict[cam_wrist].cpu().numpy().astype(np.uint8) if cam_wrist else None
+                        for e in active:
+                            rec = recorders[e]
+                            p = int(progress[e]) if progress is not None else None
+                            rec.add_step(step * step_dt, state[e], act_np[e], pos[e], quat[e], p, infer_ms)
+                            if take_frame:
+                                text = f"ep{episodes_done + e:03d}  t={step * step_dt:5.1f}s"
+                                if p is not None:
+                                    text += f"  progress {p}/{num_task_steps}"
+                                text += "  grip " + ("close" if act_np[e, 7] < 0 else "open")
+                                rec.add_frame(front[e], wrist[e] if wrist is not None else None, text)
+
+                    obs_dict, _, reset_terminated, reset_time_outs, _ = env.step(actions.to(env.device))
+                    step += 1
+
+                    newly_done = (reset_terminated | reset_time_outs) & ~done_mask
+                    success_mask |= reset_terminated & newly_done
+                    done_mask |= reset_terminated | reset_time_outs
+                    if bool(done_mask[:batch].all()):
+                        break
+                    if rate_limiter:
+                        rate_limiter.sleep(env)
+
+            round_wall = time.time() - round_start
+            for e in range(batch):
+                status = "succeeded" if success_mask[e] else "failed" if done_mask[e] else "aborted"
+                instruction = language_instruction[e] if isinstance(language_instruction, list) else language_instruction
+                rollout_log.write_episode(episodes_done + e, status, round_factors[e], instruction)
+                row = run.finish_episode(
+                    recorders[e],
+                    status=status,
+                    step_dt=step_dt,
+                    episode_seed=seeds[e],
+                    factors=round_factors[e],
+                    instruction=instruction,
+                    form=instruction_form(instruction, object_references),
+                    object_names=object_names,
+                    wall_time_s=round_wall,
+                )
+                print(
+                    f"[infer] ep{episodes_done + e:03d} {status:9s} {row['duration_s']:6.1f}s"
+                    + (f" progress {row['progress_max']}/{num_task_steps}" if row.get("progress_max") is not None else "")
+                    + (f" tags={row['failure_tags']}" if row["failure_tags"] else ""),
+                    flush=True,
+                )
+            rollout_log.flush()
+
+            round_success = int(success_mask[:batch].sum().item())
+            success_count += round_success
+            episodes_done += batch
+            print(
+                f"[infer] cumulative success rate: {success_count / episodes_done:.3f} [{success_count}/{episodes_done}]",
+                flush=True,
+            )
+
+        rollout_log.close()
+        run.cleanup()
+        run.contact_sheet()
+        summary = run.summary(light_ranges=_light_ranges(env_cfg), wall_time_s=time.time() - run_start, step_dt=step_dt)
+        lo, hi = summary["success_rate_wilson95"]
+        rate = summary["success_rate"]
+        print(
+            f"[infer] Final success rate: {rate if rate is None else f'{rate:.3f}'} "
+            f"[{summary['successes']}/{summary['episodes_finished']}], Wilson 95% CI [{lo:.3f}, {hi:.3f}]",
+            flush=True,
+        )
+        print(f"[infer] failure tags: {summary['failure_tags']}", flush=True)
+        print(f"[infer] wrote {run.root} ({summary['disk_mb']} MB)", flush=True)
+        print(
+            f"[infer] coverage check: uv run python scripts/store.py compare --store stores/<repo_name> "
+            f"--spec <your spec>.ttl --rollout-log {rollout_log.path}",
+            flush=True,
+        )
+        del policy
+        torch.cuda.empty_cache()
+        return summary
+
+    results, failed = [], []
+    for checkpoint, run_name in zip(checkpoints, names):
+        if not simulation_app.is_running():
+            break
+        print(f"[infer] === {run_name} ({checkpoint}) ===", flush=True)
+        try:
+            summary = evaluate(checkpoint, run_name)
+            results.append((run_name, summary))
+        except Exception:
+            traceback.print_exc()
+            failed.append(run_name)
+            print(f"[infer] FAILED {run_name}", flush=True)
+    for run_name, summary in results:
+        lo, hi = summary["success_rate_wilson95"]
+        rate = summary["success_rate"]
+        print(
+            f"[infer] SWEEP {run_name}: {summary['successes']}/{summary['episodes_finished']}"
+            f" = {rate if rate is None else f'{rate:.3f}'} (Wilson 95% [{lo:.3f}, {hi:.3f}])",
+            flush=True,
+        )
+    for run_name in failed:
+        print(f"[infer] SWEEP {run_name}: FAILED", flush=True)
 
     env.close()
     simulation_app.close()
+    if failed:
+        raise RuntimeError(f"{len(failed)} checkpoint(s) failed: {failed}")
 
 
 if __name__ == "__main__":

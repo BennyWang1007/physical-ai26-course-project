@@ -31,6 +31,26 @@ it loads, to remove fields the simulator's LeRobot does not know. Copy the `pret
 physics and results are unchanged. Episode seeds depend on `--seed` and
 `--num_envs`, so compare models with the same values of both.
 
+### Several checkpoints in one job
+
+`CKPT` (and `--policy_checkpoint_path`) take a comma-separated list; `RUN_NAME` a matching list. Isaac Sim
+starts once, and before each checkpoint every source of episode randomness is reset, so all checkpoints run on
+the same N episodes (same starts, light and instruction form as a separate run with the same `--seed`).
+
+```bash
+CKPT=checkpoints/<run>-100k,checkpoints/<run>-80k,checkpoints/<run>-60k POLICY=act \
+RUN_NAME=<run>@100k,<run>@80k,<run>@60k TASK=eval/cup_pyramid_eval.py N=100 sbatch scripts/infer.sbatch
+```
+
+**Checkpoint order.** Evaluate the checkpoints of a run (one every 10k steps) in this order:
+100k, 80k, 60k, 40k, 20k, then 90k, 70k, 50k, 30k, 10k. The every-20k points give the trend over training
+first; the in-between points fill it in when there is time. Group them per job by time:
+
+| Task | Time per checkpoint (100 episodes) | Checkpoints per job |
+|---|---|---|
+| Cup Stacking (20 s episodes) | about 20-30 min | all 10 |
+| Cup Pyramid (130 s episodes) | up to about 7 h when most episodes fail | 3 (100/80/60k, 40/20/90k, 70/50/30k, 10k) |
+
 ## Output
 
 ```

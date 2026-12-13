@@ -5,13 +5,14 @@
 #   RUN_NAME=<run>@<tag> sbatch -J infer-<run> scripts/infer.sbatch
 #
 # Variables:
-#   CKPT        checkpoint folder with config.json + model.safetensors (required)
+#   CKPT        checkpoint folder with config.json + model.safetensors, or several separated by commas: Isaac Sim
+#               starts once and every checkpoint is evaluated on the same N episodes (required)
 #   POLICY      act or diffusion (-> --policy_type lerobot-$POLICY) (required)
 #   TASK        eval file, default eval/cup_pyramid_eval.py
 #   N           episodes (--eval_rounds), default 100
 #   SEED        default 42
 #   NUM_ENVS    parallel envs, default 1 (episode seeds depend on it: compare models at the same value)
-#   RUN_NAME    folder name under outputs/infer, default derived from CKPT
+#   RUN_NAME    folder name under outputs/infer (comma list matching CKPT), default derived from CKPT
 #   VIDEO       all | fail | none, default all
 #   EXTRA_ARGS  more infer.py flags, appended last
 #   NOTIFY      1 = e-mail when the job ends, fails or is killed (Slurm TERM), with summary.json attached;
@@ -48,21 +49,27 @@ notify() {
     local rc=$1 why=$2
     [ "${NOTIFY:-0}" = 1 ] || return 0
     local mail=${MAIL_SCRIPT:-$HOME/.claude/skills/hpc-mail/send_mail.py}
-    local out summary status
-    out=$(grep -o '\[infer\] output folder: .*' "$LOG_FILE" 2>/dev/null | tail -1 | sed 's/.*output folder: //')
+    local outs out summary status n_ok n_ckpt
+    outs=$(grep -o '\[infer\] output folder: .*' "$LOG_FILE" 2>/dev/null | sed 's/.*output folder: //')
+    out=$(echo "$outs" | tail -1)
     summary="$out/summary.json"
-    if [ "$rc" = 0 ] && [ -f "$summary" ]; then status="done"; else status="FAILED ($why, exit $rc)"; fi
+    n_ckpt=$(echo "$CKPT" | tr ',' '\n' | grep -c .)
+    n_ok=$(grep -c '^\[infer\] SWEEP .*Wilson' "$LOG_FILE" 2>/dev/null)
+    if [ "$rc" = 0 ] && [ "$n_ok" = "$n_ckpt" ]; then status="done ($n_ok checkpoint(s))"; else status="FAILED ($why, exit $rc, $n_ok/$n_ckpt checkpoints done)"; fi
     local body
     body="job ${SLURM_JOB_ID:-} ${SLURM_JOB_NAME:-} on $(hostname): $status
-checkpoint: $CKPT
 task: $TASK  N=$N  seed=$SEED  num_envs=$NUM_ENVS
-output: ${out:-<none>}
-$(grep -E '^\[infer\] (Final|failure tags|wrote)' "$LOG_FILE" 2>/dev/null)"
+$(grep -E '^\[infer\] SWEEP' "$LOG_FILE" 2>/dev/null)
+
+output folders:
+${outs:-<none>}"
     local attach=()
-    [ -f "$summary" ] && attach=(--attach "$summary")
-    [ -f "$out/contact_sheet.png" ] && attach+=(--attach "$out/contact_sheet.png")
+    if [ "$n_ckpt" = 1 ]; then
+        [ -f "$summary" ] && attach=(--attach "$summary")
+        [ -f "$out/contact_sheet.png" ] && attach+=(--attach "$out/contact_sheet.png")
+    fi
     /usr/bin/python3 "$mail" -s "[HPC] inference ${SLURM_JOB_NAME:-infer}: $status" -b "$body" \
-        --body-file "$LOG_FILE" --tail 40 "${attach[@]}" || true
+        --body-file "$LOG_FILE" --tail 30 "${attach[@]}" || true
 }
 trap 'rc=$?; notify $rc exit; rm -rf "${TMPDIR:-/nonexistent}"' EXIT
 PY_PID=
