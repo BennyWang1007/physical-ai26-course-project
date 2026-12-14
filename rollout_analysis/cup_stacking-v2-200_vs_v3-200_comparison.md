@@ -3,15 +3,16 @@
 **Datasets:** v2-200 (`cup-basic-v2-200`) vs v3-200 (`luluboy/cup-basic-v3-200`), 200 demos each
 **Models:** ACT and Diffusion Policy trained on each dataset. dfhuang trained both datasets with the same config, so only the dataset differs. Benny trained v2-200 with a checkpoint sweep.
 **Evaluation:** `eval/cup_stacking_eval.py`, `scripts/infer.py`. Seed 42, 100 episodes. The start conditions (cup positions and lighting) are identical across runs, verified per episode, so every row below sees the same 100 scenes.
-**Date:** 2026-12-14
+**Date:** 2026-12-14 (updated in the evening: the "2x faster" mechanism is disproven, sections 4–5)
 **Related sheets:** `cup_stacking-entry-cup-basic-v3-200_root_cause.md` (details of the v3 investigation), `cup_stacking-e1-act-basicv2_200_60k_90k_seed_check.md`
 
 ## Bottom line
 
 - **v2-200 is the dataset to use now.** Its best models reach 82–83%. Every v3-200 model scores 1–5%, for both ACT and DP and at both 60k and 100k.
 - **The v3 gap is not a problem with the demos.** The v3 demos are valid, the training is normal, and the model predicts the grasp correctly offline. The failure appears only in closed loop: the policy carries the gripper about 4.5 cm past the cup and closes beside it.
-- **v3's slower, longer demo script appears to make the policy sensitive to a timing mismatch between recording and eval.** In eval the robot follows actions about twice as fast as in the recordings. Both datasets have this mismatch, but v2 tolerates it.
-- **v3 does fix v2's coverage hole, but this cannot pay off until the closed-loop drift is solved.** A test with a shorter action horizon is running (see the last section).
+- **Recording and eval are not mismatched.** Both use the same controller, and the recorded v3 actions replay open-loop with 50/50 success in the eval environment. The earlier "eval robot follows actions twice as fast" was a fitting artefact.
+- **The v3 policy amplifies small early deviations.** A handover test shows that its grasp failure arises in the first 30–60 frames under policy control, and that it also loses about 40% after the grasp. v3 was recorded with a `--wait_for_arrival` option that is not in this repository: longer demos of varying length, a pause before the close and a higher lift. Which of these differences causes the sensitivity has not been isolated.
+- **v3 does fix v2's coverage hole, but its closed-loop sensitivity outweighs that.** Re-planning more often (action horizon 20 or 30) does not help (7%, 2%).
 
 ## 1. Success rates (seed 42, 100 episodes)
 
@@ -22,7 +23,7 @@
 | DP (dfhuang) | 60k | – | **1%** [0.00, 0.05] |
 | DP (dfhuang) | 100k | **71%** [0.61, 0.79] | **4%** [0.02, 0.10] |
 | ACT (Benny e1) | 60k | **83%** (seed 0: 81%, **82% over 200 eps**) | – |
-| DP (Benny e1) | 100k | **83%** (seed 0 not run yet) | – |
+| DP (Benny e1) | 100k | **83%** (seed 0: 84%, **83.5% over 200 eps**) | – |
 
 Brackets give Wilson 95% intervals. The target is 90%.
 
@@ -40,13 +41,13 @@ ACT's success rate jumps by up to 37 points between neighbouring checkpoints. Pi
 | | v2-200 | v3-200 |
 |---|---|---|
 | Demos that lift and stack the cup | 196/200 | 194/200 |
-| Episode length | ~595 frames | ~950 frames |
-| Approach | Continuous | Slower, with a ~34-frame stop just before the gripper closes |
+| Episode length | 595 frames in every demo | 883–966 frames (median 958) |
+| Approach | Continuous; close at frame 235 in every demo | Slower, with a stop just before the gripper closes; close at frames 291–307 |
 | Lift height | ~17 cm | ~37 cm |
 | Approach left after t=200 | ~35 frames | none (already at the grasp point) |
 | Cup ranges, lighting, robot start pose, front camera | same | same (camera aligned to 0.16 px) |
-| Lag from action to robot state | 8 frames | 8 frames |
-| Eval-environment lag | 4 frames | 4 frames |
+| Recording option | repository script | `--wait_for_arrival` (Hub commit), not in this repository |
+| Open-loop replay of the recorded actions in eval | 30/30 succeed | 50/50 succeed |
 
 **Coverage (spec grid `specs/cup_stacking/object_pose.ttl`: 4×4 cells of 5 cm, min 3 demos per cell):**
 
@@ -84,22 +85,30 @@ From the root-cause sheet, summarised here.
 
 **What happens:** the offset from the demos grows from 0 at t=60 to about 5 cm at t=210. With ACT `n_action_steps=100`, the chunk predicted at t=100 already ends 3.2 cm past the cup. The chunk at t=200 then closes in place, at frame ~271 instead of the demos' ~297.
 
-**Likely mechanism:** the eval robot follows actions about twice as fast as the recordings (lag 4 vs 8 frames, per-step gain 0.28 vs 0.125 on joints 5–7). The arm therefore runs ahead of where the training data expects it, and each long open-loop chunk adds to the drift. A v3 demo is already at the grasp point by t=200, so the policy has no room left to correct. A v2 demo still has about 35 frames of approach after t=200. This mismatch may also explain part of v2's placement offsets.
+**Disproven mechanism:** an earlier version proposed that the eval robot follows actions about twice as fast as the recordings (lag 4 vs 8 frames, gain 0.28 vs 0.125). Recording and eval call the same `use_joint_position_actions()` controller, and the recorded actions replay as recorded, so this was a fitting artefact: the scripted policy's actions sit only one small IK step ahead of the state.
 
-## 5. Test in progress: shorter action horizon
+**What the handover test shows** (demo actions up to frame k, then the policy; demos 1–10):
 
-v3 ACT 60k is being re-run with `--policy_action_horizon=20` and `=30`, so the policy re-plans every 20 or 30 steps instead of every 100. Same seed, same 100 episodes. Jobs 831308 and 831309 on cp18, output in `outputs/infer/cup_stacking-entry-act-cup-basic-v3-200@60k-h{20,30}/`.
+| Handover k | 0 | 30 | 60 | 100 | 200–650 |
+|---|---|---|---|---|---|
+| v3 ACT 60k: success / lifted | 1/10 / 2/10 | 0/10 / 1/10 | 3/10 / 8/10 | 13/20 / 18/20 | 5–6/10 / 9–10/10 |
+| v2 ACT 60k: success / lifted | 9/10 / 9/10 | 8/10 / 10/10 | 9/10 / 10/10 | – | 8–10/10 / 10/10 |
+
+The v3 policy's early commands are no further from its demo than v2's (about 0.1 rad), yet v3 turns these deviations into a miss at the grasp. Details are in the root-cause sheet, sections 3–4.
+
+## 5. Test: shorter action horizon (done)
+
+v3 ACT 60k was re-run with `--policy_action_horizon=20` and `=30` (re-planning every 20 or 30 steps instead of every 100). Same seed, same 100 episodes, jobs 831308 and 831309.
 
 | Horizon | Success rate |
 |---|---|
 | 100 (default) | 3% |
-| 30 | _pending_ |
-| 20 | _pending_ |
+| 30 | 2% [0.01, 0.07] |
+| 20 | 7% [0.03, 0.14] |
 
-- **Clear rise:** open-loop overshoot is confirmed as the main cause. Then also run v2 ACT 60k with a short horizon, which may improve placement.
-- **No change:** the cause lies elsewhere. The next suspect is the recording controller settings.
+No meaningful change, so open-loop chunk length is not the cause.
 
 ## Recommendations
 
-1. **Keep v2-200 as the main dataset** for training and reporting: ACT 60k at 82% (two seeds). Run seed 0 for DP 100k (83% on seed 42) to see whether it is the better model.
-2. **To reach 90% with v2:** close v2's coverage hole (the low-x, high-y corner) by adding v3-style corner demos recorded with v2's script timing, rather than switching to v3 as a whole.
+1. **Keep v2-200 as the main dataset** for training and reporting: ACT 60k at 82% (two seeds). DP 100k is equal within noise (83.5% over two seeds) and is kept as the comparison model.
+2. **To reach 90% with v2:** close v2's coverage hole (the low-x, high-y corner) by recording extra corner demos with the repository's v2 script and without `--wait_for_arrival`, as described in `cup_stacking-v2-corner_recording_plan.md`.
