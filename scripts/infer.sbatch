@@ -26,7 +26,7 @@
 #SBATCH --exclude=cp08,cp09,cp11,cp12,cp13,cp14,cp15,cp17,cp19,cp20,cp21
 #SBATCH --gres=gpu:nvidia_geforce_rtx_3090:1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=30G
+#SBATCH --mem=28G
 #SBATCH --time=24:00:00
 #SBATCH --output=logs/%x_%j.out
 #SBATCH --signal=B:TERM@300
