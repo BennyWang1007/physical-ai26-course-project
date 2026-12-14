@@ -56,6 +56,9 @@ training/
 | [luluboy/cup-basic-v2-200](https://huggingface.co/datasets/luluboy/cup-basic-v2-200) | 200 | 119,000 | 6ae8e92514 |
 | [luluboy/cup-basic-v2-500](https://huggingface.co/datasets/luluboy/cup-basic-v2-500) | 500 | 297,500 | 72ee6612dd |
 | [luluboy/cup-basic-v2-1000](https://huggingface.co/datasets/luluboy/cup-basic-v2-1000) | 1000 | 595,000 | eebda89f0a |
+| [luluboy/cup-basic-v4-200](https://huggingface.co/datasets/luluboy/cup-basic-v4-200) | 200 | 143,000 | 9ba9b41ffb |
+| [luluboy/cup-basic-v4-500](https://huggingface.co/datasets/luluboy/cup-basic-v4-500) | 500 | 357,500 | ce067b8bde |
+| [luluboy/cup-basic-v4-1000](https://huggingface.co/datasets/luluboy/cup-basic-v4-1000) | 1000 | 715,000 | 490ce8698e |
 
 **Advanced：cup_pyramid**（說明見根目錄 README 的 Datasets 和 `docs/cup_pyramid.md`）
 
@@ -66,6 +69,8 @@ training/
 | [LouisChang/cup_pyramid_base200](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200) | 200 | 900,300 | 294dec4369 |
 
 Base 200 = Base 100 + 100 集燈光落在 Base 100 沒覆蓋的 7 個 light grid 格子。
+
+cup-basic 各版本（Entry）：v2 依固定步數做每個動作（手沒到位也進入下一步），eval 中藍杯在最遠 1/4 的位置時，Stacking DP 100k 只剩 52%，比訓練資料最遠的示範還遠的 7 集只有 14%；v3 在手沒到位時多等最多 150 步（結果很差）；v4 是 2026-12-15 的新版，每集 715 frames（v2 是 595）。
 
 ## 給 evaluation 組：怎麼拿模型
 
@@ -82,12 +87,12 @@ python scripts/rollout.py --policy_type=lerobot-act \
 - rollout 結果請回報 run 名稱和 tag（例如 `cup_pyramid-e1-act-base100 @ 50k`），我們填進該 run 檔的 `result.rollout`。
 - 要保存影片、軌跡和 metrics（成功/失敗分資料夾）就用 `scripts/infer.py`／`scripts/infer.sbatch`，見 [docs/infer.md](../docs/infer.md)。輸出在 `outputs/infer/`。
 - 每個 run 的 10 個 checkpoint 都跑 100 集，順序是 **100k → 80k → 60k → 40k → 20k → 90k → 70k → 50k → 30k → 10k**（先看每 20k 的趨勢，再補中間）。一個 job 可以放多個 checkpoint（`CKPT` 用逗號分隔，Isaac Sim 只啟動一次，每個 checkpoint 跑同樣的 100 集）：Cup Stacking 10 個一個 job，Cup Pyramid 3 個一個 job。
+- 跑到一半停掉的 inference 可以用 `EXTRA_ARGS="--restart_episode N"`（N = 已跑完的集數）接著跑，剩下的集和原本一模一樣，結果會和之前的合併（見 [docs/infer.md](../docs/infer.md)，限單一 env，尚未在叢集上測過）。
 - **Isaac Sim 5.x 只能在 cp16、cp18 跑**，其他節點的 driver 不相容；`infer.sbatch` 已排除其他節點。
 - 不用模擬器也能先檢查 policy 有沒有用到影像：`python training/tools/probe_vision.py --ckpt <pretrained_model> --repo <資料集> --root <本機路徑> --out <json>`，比較換成別集影像、換 state、黑畫面時預測的變化（`--first_episode` 可挑訓練沒看過的集）。
 
 ## 命名規則
 
-- 跑到一半停掉的 inference 可以用 `EXTRA_ARGS="--restart_episode N"`（N = 已跑完的集數）接著跑，剩下的集和原本一模一樣，結果會和之前的合併（見 [docs/infer.md](../docs/infer.md)，限單一 env，尚未在叢集上測過）。
 | 東西 | 規則 | 例子 |
 |---|---|---|
 | run 名稱（＝run 檔名、Slurm job 名稱、HF repo 名稱） | `<task>-<實驗>-<policy>-<資料>[-<變化>]`，用 `-` 分隔 | `cup_pyramid-e1-act-base100`、`cup_stacking-e1-dp-main100`、`cup_pyramid-e4-act-targeted-chunk50` |

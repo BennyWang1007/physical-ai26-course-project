@@ -1,0 +1,24 @@
+run: cup_stacking-e1-dp-basicv4_200-p6k
+owner: benny
+experiment: E1
+task: cup_stacking
+policy: diffusion
+dataset:
+  repo_id: luluboy/cup-basic-v4-200
+  revision: 9ba9b41ffbb2e88e33ee63bbfc5f01c41a1612e3
+train:
+  steps: 200000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: pro6000:1
+  time: 2-00:00:00
+note: Same as cup_stacking-e1-dp-basicv4_200 on an RTX PRO 6000 Blackwell (cp18, gres
+  pro6000) with the simulator venv's CUDA 12.8 torch (TRAIN_VENV=$HOME/.venv-sim);
+  started to see whether it is faster. Keep one of the two.
+result:
+  status: queued
+  slurm_job: 831453
+  code_commit: 47ead3d

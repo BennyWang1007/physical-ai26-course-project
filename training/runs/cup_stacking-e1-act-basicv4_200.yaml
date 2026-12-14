@@ -1,0 +1,24 @@
+run: cup_stacking-e1-act-basicv4_200
+owner: benny
+experiment: E1
+task: cup_stacking
+policy: act
+dataset:
+  repo_id: luluboy/cup-basic-v4-200
+  revision: 9ba9b41ffbb2e88e33ee63bbfc5f01c41a1612e3
+train:
+  steps: 200000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:1
+  time: 2-00:00:00
+note: v4-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 episodes).
+  training_state of older checkpoints moves to shome while it trains; the checkpoints
+  move to shome after inference.
+result:
+  status: queued
+  slurm_job: 831440
+  code_commit: 47ead3d
