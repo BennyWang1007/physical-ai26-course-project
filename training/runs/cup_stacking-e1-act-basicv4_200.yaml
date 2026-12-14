@@ -15,11 +15,13 @@ train:
 slurm:
   gres: pro6000:1
   time: 2-00:00:00
-note: v4-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 episodes).
+note: 'v4-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 episodes).
   training_state of older checkpoints moves to shome while it trains; the checkpoints
   move to shome after inference. Restarted 2026-12-15 on an RTX PRO 6000 (TRAIN_VENV=$HOME/.venv-sim,
   pyav) with --cpus-per-task=16 --mem=32G; the first try (831440, 3090) was stopped
-  at 14k.
+  at 14k. Not evaluated: it trains with the simulator venv (torch cu128) and pyav,
+  unlike the other E1 runs, so cup_stacking-e1-act-basicv4_200-4090 is the one evaluated.
+  Kept for comparison; its checkpoints move to shome when training ends.'
 result:
   status: queued
   slurm_job: 831459
