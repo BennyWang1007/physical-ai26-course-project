@@ -13,12 +13,14 @@ train:
   seed: 1000
   extra_args: []
 slurm:
-  gres: gpu:1
+  gres: pro6000:1
   time: 2-00:00:00
 note: v4-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 episodes).
   training_state of older checkpoints moves to shome while it trains; the checkpoints
-  move to shome after inference.
+  move to shome after inference. Restarted 2026-12-15 on an RTX PRO 6000 (TRAIN_VENV=$HOME/.venv-sim,
+  pyav) with --cpus-per-task=16 --mem=32G; the first try (831440, 3090) was stopped
+  at 14k.
 result:
   status: queued
-  slurm_job: 831440
-  code_commit: 47ead3d
+  slurm_job: 831459
+  code_commit: 787adcc

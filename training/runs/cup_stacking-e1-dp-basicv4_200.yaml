@@ -13,12 +13,15 @@ train:
   seed: 1000
   extra_args: []
 slurm:
-  gres: gpu:1
+  gres: gpu:nvidia_geforce_rtx_4090:1
   time: 2-00:00:00
-note: v4-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 episodes).
+note: 'v4-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 episodes).
   training_state of older checkpoints moves to shome while it trains; the checkpoints
-  move to shome after inference.
+  move to shome after inference. Restarted 2026-12-15 on an RTX 4090 with --cpus-per-task=24
+  --mem=48G: with 8 CPUs, AV1 video decoding in the data workers limited it to about
+  15k steps/h (data_s 0.28 vs updt_s 0.10). The first try (831441, 3090, 8 CPUs) was
+  stopped at 9k.'
 result:
   status: queued
-  slurm_job: 831441
-  code_commit: 47ead3d
+  slurm_job: 831463
+  code_commit: 787adcc
