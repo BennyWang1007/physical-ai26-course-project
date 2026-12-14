@@ -16,6 +16,9 @@
 #   FFMPEG_LIB        FFmpeg 4-7 shared libraries for torchcodec (default $HOME/envs/ffmpeg7/lib,
 #                     made with: conda create -p $HOME/envs/ffmpeg7 -c conda-forge --override-channels ffmpeg=7.1)
 #   EXTRA_ARGS        extra lerobot-train arguments, appended last so they override the defaults
+#   TRAIN_VENV        venv with lerobot-train (default .venv). The Blackwell GPUs (gres pro6000 on cp18) need a
+#                     CUDA 12.8 torch: .venv has cu126 (no sm_120), the simulator venv has cu128
+#   EXTRA_LD_PATH     prepended to LD_LIBRARY_PATH (e.g. the CUDA NPP libs torchcodec needs in that venv)
 #SBATCH -p devq
 #SBATCH --gres=shard:nvidia_geforce_rtx_4090:12
 # cp17: its 4090s fail ("Unable to determine the device handle"); cp14: blacklisted for now (contention, NaN run).
@@ -40,7 +43,15 @@ FFMPEG_LIB=${FFMPEG_LIB:-$HOME/envs/ffmpeg7/lib}
 
 cd "${SLURM_SUBMIT_DIR:-.}"
 [[ -f training/train.sbatch ]] || { echo "submit from the repo root" >&2; exit 1; }
-source .venv/bin/activate
+source "${TRAIN_VENV:-.venv}/bin/activate"
+[[ -n "${EXTRA_LD_PATH:-}" ]] && export LD_LIBRARY_PATH=$EXTRA_LD_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+# Self-test on the allocated GPU before training: CUDA kernels must run here, and torchcodec must load
+# (else fall back to pyav, slower but always works).
+python -c "import torch; x=torch.randn(512,512,device='cuda'); (x@x).sum().item(); print('self-test: cuda ok on', torch.cuda.get_device_name(0))" \
+  || { echo "self-test: CUDA kernels do not run on this GPU with $(python -c 'import torch;print(torch.__version__)')" >&2; exit 1; }
+if [[ "$VIDEO_BACKEND" == torchcodec ]] && ! LD_LIBRARY_PATH=$FFMPEG_LIB:${LD_LIBRARY_PATH:-} python -c "import torchcodec.decoders" 2>/dev/null; then
+  echo "self-test: torchcodec does not load in $(command -v python); using VIDEO_BACKEND=pyav"; VIDEO_BACKEND=pyav
+fi
 if [[ "$VIDEO_BACKEND" == torchcodec ]]; then
   export LD_LIBRARY_PATH=$FFMPEG_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 fi
