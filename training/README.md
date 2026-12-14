@@ -87,6 +87,7 @@ python scripts/rollout.py --policy_type=lerobot-act \
 
 ## 命名規則
 
+- 跑到一半停掉的 inference 可以用 `EXTRA_ARGS="--restart_episode N"`（N = 已跑完的集數）接著跑，剩下的集和原本一模一樣，結果會和之前的合併（見 [docs/infer.md](../docs/infer.md)，限單一 env，尚未在叢集上測過）。
 | 東西 | 規則 | 例子 |
 |---|---|---|
 | run 名稱（＝run 檔名、Slurm job 名稱、HF repo 名稱） | `<task>-<實驗>-<policy>-<資料>[-<變化>]`，用 `-` 分隔 | `cup_pyramid-e1-act-base100`、`cup_stacking-e1-dp-main100`、`cup_pyramid-e4-act-targeted-chunk50` |

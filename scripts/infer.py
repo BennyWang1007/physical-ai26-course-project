@@ -196,6 +196,17 @@ parser.add_argument("--video_fps", type=float, default=30.0, help="Target video 
 parser.add_argument("--video_scale", type=float, default=1.0, help="Scale of the 1280x480 video frame, e.g. 0.5.")
 parser.add_argument("--no_trajectory", action="store_true", help="Do not save trajectory.npz per episode.")
 parser.add_argument(
+    "--restart_episode",
+    type=int,
+    default=0,
+    help=(
+        "Continue a stopped run: start at episode N (numbering continues from N) and run up to --eval_rounds. The"
+        " environment is first reset as often as episodes 0..N-1 reset it, so episode N starts exactly as it would"
+        " have in the full run (same --seed, --num_envs 1 only). Writes a new folder; collect_status.py merges it"
+        " with the earlier one."
+    ),
+)
+parser.add_argument(
     "--no_rate_limit",
     action="store_true",
     help="Step as fast as possible instead of at --step_hz wall-clock rate (physics is unchanged; only the GUI pacing).",
@@ -734,6 +745,20 @@ def main():
         restart_randomization(env, env_cfg)
         with torch.inference_mode():
             obs_dict, _ = env.reset()
+        start_episode = args_cli.restart_episode
+        if start_episode:
+            # Every finished episode resets the env twice: IsaacLab's auto-reset when it ends, then the reset that
+            # starts the next round. Replaying those resets (without stepping) puts every RNG -- the global seeds,
+            # the light and reference-form streams, the Cup Pyramid per-episode seeds -- where episode N starts.
+            # Exact for one env; with several envs the order of auto-resets depends on the outcomes.
+            if env.num_envs != 1:
+                raise ValueError("--restart_episode needs --num_envs 1.")
+            if not 0 < start_episode < max_episode_count:
+                raise ValueError(f"--restart_episode must be in 1..{max_episode_count - 1}, got {start_episode}.")
+            print(f"[infer] fast-forwarding to episode {start_episode} ({2 * start_episode} resets)...", flush=True)
+            with torch.inference_mode():
+                for _ in range(2 * start_episode):
+                    obs_dict, _ = env.reset()
         language_instruction = instructions()
         policy_obs_dict = preprocess_obs_dict(obs_dict["policy"], language_instruction)
         camera_infos = get_camera_infos(env, policy_obs_dict)
@@ -783,7 +808,7 @@ def main():
         # FIRST outcome is latched via done_mask, and nothing of an env is recorded after it is done (IsaacLab
         # auto-resets it in the same step).
         num_envs = env.num_envs
-        success_count, episodes_done = 0, 0
+        success_count, episodes_done = 0, start_episode
         run_start = time.time()
         needs_reset = False
         while simulation_app.is_running():
@@ -891,7 +916,8 @@ def main():
             success_count += round_success
             episodes_done += batch
             print(
-                f"[infer] cumulative success rate: {success_count / episodes_done:.3f} [{success_count}/{episodes_done}]",
+                f"[infer] cumulative success rate: {success_count / (episodes_done - start_episode):.3f}"
+                f" [{success_count}/{episodes_done - start_episode}]",
                 flush=True,
             )
 

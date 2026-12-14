@@ -51,6 +51,27 @@ first; the in-between points fill it in when there is time. Group them per job b
 | Cup Stacking (20 s episodes) | about 20-30 min | all 10 |
 | Cup Pyramid (130 s episodes) | up to about 7 h when most episodes fail | 3 (100/80/60k, 40/20/90k, 70/50/30k, 10k) |
 
+### Continuing a stopped run (`--restart_episode`)
+
+A run that was stopped (scancel, time limit) keeps the episodes it finished. To finish it later with exactly the
+same remaining episodes, run the same checkpoint with the same `--seed`, `--num_envs 1` and `--eval_rounds`,
+plus `--restart_episode N`, where N is the number of episodes already done (the next episode index):
+
+```bash
+CKPT=checkpoints/<run>-100k POLICY=act TASK=eval/cup_pyramid_eval.py N=100 RUN_NAME=<run>@100k \
+EXTRA_ARGS="--restart_episode 70" sbatch scripts/infer.sbatch
+```
+
+Before the first episode the environment is reset 2N more times without stepping (every finished episode resets
+it twice: the auto-reset when it ends and the reset that starts the next one), which puts the seeds and the
+light / reference-form / Cup Pyramid episode-seed streams where episode N starts. Episode numbering continues
+from N and the new run goes into its own folder; `collect_status.py` merges it with episodes 0..N-1 of the
+stopped run (same model, checkpoint and seed) into one row.
+
+Limits: one env only (with several, the order of auto-resets depends on the outcomes). For Cup Stacking with
+Diffusion Policy the starts can still differ slightly, since DP's sampling draws from the same global RNG as
+Cup Stacking's object placement. Not yet tested on the cluster.
+
 ## Output
 
 ```
