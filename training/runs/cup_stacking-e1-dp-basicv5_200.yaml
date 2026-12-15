@@ -1,0 +1,22 @@
+run: cup_stacking-e1-dp-basicv5_200
+owner: benny
+experiment: E1
+task: cup_stacking
+policy: diffusion
+dataset:
+  repo_id: luluboy/cup-basic-v5-200
+  revision: 5569f67e8d8703d1f186b33c1f524661c889f8f1
+train:
+  steps: 200000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:nvidia_geforce_rtx_4090:1
+  time: 2-00:00:00
+note: 'v5-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 episodes).
+  Trained with .venv (torchcodec 0.5, CPU decoding) on cp20 (-w cp20 --cpus-per-task=16
+  --mem=30000M): 16 physical cores without hyper-threading for the decoding workers;
+  cp20 has only 32 GB of RAM, so 16 workers instead of 24. Checkpoints move to shome
+  after evaluation.'

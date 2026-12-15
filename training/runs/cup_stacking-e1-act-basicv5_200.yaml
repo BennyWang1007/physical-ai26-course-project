@@ -1,0 +1,21 @@
+run: cup_stacking-e1-act-basicv5_200
+owner: benny
+experiment: E1
+task: cup_stacking
+policy: act
+dataset:
+  repo_id: luluboy/cup-basic-v5-200
+  revision: 5569f67e8d8703d1f186b33c1f524661c889f8f1
+train:
+  steps: 200000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:nvidia_geforce_rtx_3090:1
+  time: 2-00:00:00
+note: 'v5-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 episodes).
+  Trained with .venv (torchcodec 0.5, CPU decoding) on the whole of cp09 (-w cp09
+  --cpus-per-task=16 --mem=32G): video decoding in the data workers is CPU bound,
+  so it gets a node to itself. Checkpoints move to shome after evaluation.'
