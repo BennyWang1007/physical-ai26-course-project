@@ -19,3 +19,7 @@ note: 'v5-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 e
   Trained with .venv (torchcodec 0.5, CPU decoding) on the whole of cp09 (-w cp09
   --cpus-per-task=16 --mem=32G): video decoding in the data workers is CPU bound,
   so it gets a node to itself. Checkpoints move to shome after evaluation.'
+result:
+  status: queued
+  slurm_job: 831603
+  code_commit: 9971df6

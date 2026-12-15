@@ -20,3 +20,7 @@ note: 'v5-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 e
   --mem=30000M): 16 physical cores without hyper-threading for the decoding workers;
   cp20 has only 32 GB of RAM, so 16 workers instead of 24. Checkpoints move to shome
   after evaluation.'
+result:
+  status: queued
+  slurm_job: 831604
+  code_commit: 9971df6
