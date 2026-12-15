@@ -20,6 +20,12 @@ note: 'v5-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 e
   --cpus-per-task=16 --mem=32G): video decoding in the data workers is CPU bound,
   so it gets a node to itself. Checkpoints move to shome after evaluation.'
 result:
-  status: queued
+  status: done
   slurm_job: 831603
   code_commit: 9971df6
+  log: logs/cup_stacking-e1-act-basicv5_200_831603.out
+  logged_steps: 200000
+  final_loss: 0.023
+  wall_time: 07:31:06
+  gpu: NVIDIA GeForce RTX 3090
+  peak_gpu_mem_mib: 4660
