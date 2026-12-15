@@ -1,0 +1,23 @@
+run: cup_pyramid-e1-dp-base200v2-sequence
+owner: benny
+experiment: E1
+task: cup_pyramid
+policy: diffusion
+dataset:
+  repo_id: LouisChang/cup_pyramid_base200_sequence
+  revision: a167b29d2b65582ed3510963de0430b7eae54d80
+train:
+  steps: 100000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:nvidia_geforce_rtx_4090:1
+  time: 2-00:00:00
+note: 'Base 200 v2 (''sequence''): LouisChang/cup_pyramid_base200_sequence, 200 episodes,
+  895,461 frames, same features as cup_pyramid_base200. 100k steps like cup_pyramid-e1-dp-base200
+  so the two compare directly; a checkpoint every 10k. Trained with .venv (torchcodec
+  0.5, CPU decoding) on cp20 (-w cp20 --cpus-per-task=16 --mem=30000M). Evaluated
+  at 20k/40k/60k/80k with 30 episodes and at 100k with 100 (eval/cup_pyramid_eval.py);
+  checkpoints move to shome after evaluation.'
