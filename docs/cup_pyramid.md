@@ -10,7 +10,7 @@ a fresh uniform scatter and the policy builds the whole pyramid.
 
 | Item | Six cups | Three cups |
 |---|---|---|
-| Task id (recording) | `HCIS-CupPyramid-SingleArm-v0`; `HCIS-CupPyramid-LightGap-SingleArm-v0` (light from the seven grid cells Base 100 left empty, section 2.3) | `HCIS-CupPyramid3-SingleArm-v0` |
+| Task id (recording) | `HCIS-CupPyramid-SingleArm-v0`; `HCIS-CupPyramid-LightGap-SingleArm-v0` (light from the seven grid cells Base 100 left empty, section 2.3); `HCIS-CupPyramid-Sequence-SingleArm-v0` (fixed colour order, section 3.2) | `HCIS-CupPyramid3-SingleArm-v0` |
 | Cups | red, orange, yellow, green, blue, purple | red, green, blue |
 | Episode length | 130 s (the code policy needs about 75 s) | 70 s |
 | Eval files | `eval/cup_pyramid_eval.py`, `eval/cup_pyramid_ooc_eval.py`, `eval/cup_pyramid_perturbed_eval.py` | `eval/cup_pyramid3_eval.py` |
@@ -23,7 +23,7 @@ a fresh uniform scatter and the policy builds the whole pyramid.
 |---|---|
 | [`tasks/cup_pyramid/geometry.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/geometry.py) | Cup constants, slot layouts, start regions, success tolerances (with their derivation), the per-slot check `slots_filled` / `pyramid_ok`, the start-state samplers, the light grid (`LIGHT_GRID_*`, `LIGHT_GAP_CELLS`, `sample_light_from_cells`). No Isaac Lab import |
 | [`tasks/cup_pyramid/mdp.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/mdp.py) | Isaac Lab terms: cup state, success term `pyramid_settled`, one-off check `pyramid_built`, reset events (cups, and the light-cell event `randomize_light_cells`) |
-| [`tasks/cup_pyramid/cup_pyramid_env_cfg.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/cup_pyramid_env_cfg.py) | Scenes and env configurations `CupPyramidEnvCfg` (six cups), `CupPyramidLightGapEnvCfg` (six cups, light-gap cells) and `CupPyramid3EnvCfg` (three cups), dataset-column hooks |
+| [`tasks/cup_pyramid/cup_pyramid_env_cfg.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/cup_pyramid_env_cfg.py) | Scenes and env configurations `CupPyramidEnvCfg` (six cups), `CupPyramidLightGapEnvCfg` (six cups, light-gap cells), `CupPyramidSequenceEnvCfg` (six cups, fixed colour order) and `CupPyramid3EnvCfg` (three cups), dataset-column hooks |
 | [`tasks/cup_pyramid/__init__.py`](../packages/simulator/src/simulator/tasks/cup_pyramid/__init__.py) | `gym.register` of the three task ids |
 | [`datagen/state_machine/cup_pyramid.py`](../packages/simulator/src/simulator/datagen/state_machine/cup_pyramid.py) | The code policy `CupPyramidCodePolicy` (both layouts) |
 | [`assets/objects/speed_cups/`](../packages/simulator/assets/objects/speed_cups/) | The six cups (`cup_<colour>.usda`) |
@@ -272,7 +272,25 @@ environment (`--num_envs 1`) and serves both layouts: it reads
    - upper slots: the measured midpoint of the two supporting cups, one cup
      height up.
 
-   For every slot the policy takes the free cup nearest to the target.
+   For every slot the policy takes the free cup nearest to the target
+   (`geometry.choose_next_cup`), unless the cfg sets `pick_order`.
+   - **Fixed colour order.** `HCIS-CupPyramid-Sequence-SingleArm-v0`
+     (`CupPyramidSequenceEnvCfg`) sets `pick_order` to red, orange, yellow,
+     green, blue, purple: slot k gets the k-th cup of that list. This is
+     also the order the task text lists the cups in.
+   - **Why.** With the nearest rule, the next cup is often ambiguous from
+     the images. In Base 200 the first cup is 18.5–23.6 cm from slot 1, and
+     in 110 of the 200 episodes the nearest and second-nearest cup differ
+     by less than 2 cm. For a learned policy this is a multimodal target
+     (similar images, different cups). ACT's L1 loss and temporal
+     ensembling can average it into a hand that hovers between two cups.
+     With a fixed order, the colour alone says which cup comes next.
+   - **Light.** The Sequence task also draws the light uniformly over the
+     whole 2500–8000 × 3000–6500 K grid, the in-coverage evaluation range.
+   - **Cost.** The policy travels further: a cup can come from the far
+     side of the U. The hand always lifts to at least 1.17 m, and 3.5 cm
+     above the highest placed cup, before it travels, so it clears the
+     partial pyramid.
 3. **Back off** away from the pyramid.
 4. **Settle.** The episode ends successfully once `pyramid_built` has held
    for 1.0 s in a row (the success term's rule). If that does not happen
@@ -364,13 +382,17 @@ recorded on Isaac Sim 5.1. The policy was the code policy of section 3,
 every episode is a success, and the distribution is Uniform (section 2.3).
 Pilot 10 and Base 100 were recorded with `HCIS-CupPyramid-SingleArm-v0`.
 Base 200 is Base 100 (its episodes 0–99, unchanged) followed by 100
-episodes recorded with `HCIS-CupPyramid-LightGap-SingleArm-v0`.
+episodes recorded with `HCIS-CupPyramid-LightGap-SingleArm-v0`. Base 200
+Sequence is 200 new episodes recorded with
+`HCIS-CupPyramid-Sequence-SingleArm-v0` (fixed colour order, section 3.2;
+light uniform over the whole grid).
 
 | Dataset | Episodes | Frames | `--seed` | Episode seeds |
 |---|---|---|---|---|
 | [`LouisChang/cup_pyramid_pilot10`](https://huggingface.co/datasets/LouisChang/cup_pyramid_pilot10) | 10 | 45,047 | 0 | 0 + 101·k |
 | [`LouisChang/cup_pyramid_base100`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base100) | 100 | 449,727 | 100, 110, …, 190 (one per 10 episodes) | `seed`·1,000,003 + 101·k |
 | [`LouisChang/cup_pyramid_base200`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200) | 200 | 900,300 | Base 100, then 200, 210, …, 290 (one per 10 episodes) | `seed`·1,000,003 + 101·k |
+| [`LouisChang/cup_pyramid_base200_sequence`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200_sequence) | 200 | 895,461 | 300, 310, …, 490 (one per 10 episodes; +1 on a retry run) | `seed`·1,000,003 + 101·k |
 
 - **How it was recorded.**
   - Base 100 was recorded as ten 10-episode parts on 4 GPUs in parallel,
@@ -393,6 +415,21 @@ episodes recorded with `HCIS-CupPyramid-LightGap-SingleArm-v0`.
   - Episodes 100–199 all lie in the other seven cells: intensity
     2585–7999, 3032–6464 K.
   - Every cell has at least 9 episodes.
+- **Base 200 Sequence.**
+  - Recorded as twenty 10-episode parts (seed 300 + 10·c for part c) on 6
+    GPUs.
+  - Every episode ends with slots 1–6 holding the red, orange, yellow,
+    green, blue and purple cup (checked on the last frame of all 200).
+  - 4,159–4,730 frames per episode (median 4,485).
+  - Light 2556–7996, 3003–6485 K; 18–28 episodes in each of the nine grid
+    cells.
+  - 3 of 203 attempts failed, all the same way: the green cup tipped over
+    after it had been placed on slot 4. Failed episodes are not saved; the
+    next run of the part continued with `--seed` + 1.
+  - 3 runs crashed at start-up because parallel jobs collided on the lock of
+    Isaac Lab's HDF5 recorder file. They were retried the same way, so some
+    parts also used `--seed` + 1.
+  - No episode seed repeats, and none is shared with Base 200.
 - **Seeds.**
   - No episode seed repeats within or across the datasets.
   - No recording seed is 42, and none uses `EVAL_SEED_OFFSET`.

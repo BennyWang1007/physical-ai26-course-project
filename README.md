@@ -58,13 +58,14 @@ in [Getting Started §3](docs/getting_started.md#3-step-0-set-up-the-machine).
 
 ## Datasets
 
-Recorded with the code policy on Isaac Sim 5.1. All are public LeRobot v3.0 datasets of the six-cup pyramid with the Uniform start distribution. Base 200 is Base 100 plus 100 episodes whose light comes from the seven cells of the 2500–8000 × 3000–6500 K light grid that Base 100 left empty (`HCIS-CupPyramid-LightGap-SingleArm-v0`). Seeds and recording details are in [docs/cup_pyramid.md](docs/cup_pyramid.md#41-recorded-uniform-datasets).
+Recorded with the code policy on Isaac Sim 5.1. All are public LeRobot v3.0 datasets of the six-cup pyramid with the Uniform start distribution. Base 200 is Base 100 plus 100 episodes whose light comes from the seven cells of the 2500–8000 × 3000–6500 K light grid that Base 100 left empty (`HCIS-CupPyramid-LightGap-SingleArm-v0`). Base 200 Sequence is 200 new episodes in which the cups are always stacked in the same colour order (red, orange, yellow, green, blue, purple into slots 1–6), with the light uniform over the whole grid (`HCIS-CupPyramid-Sequence-SingleArm-v0`). Seeds and recording details are in [docs/cup_pyramid.md](docs/cup_pyramid.md#41-recorded-uniform-datasets).
 
 | Dataset | Episodes | Frames (60 fps) |
 |---|---|---|
 | [Pilot 10: `LouisChang/cup_pyramid_pilot10`](https://huggingface.co/datasets/LouisChang/cup_pyramid_pilot10) | 10 | 45,047 |
 | [Base 100: `LouisChang/cup_pyramid_base100`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base100) | 100 | 449,727 |
 | [Base 200: `LouisChang/cup_pyramid_base200`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200) | 200 | 900,300 |
+| [Base 200 Sequence: `LouisChang/cup_pyramid_base200_sequence`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200_sequence) | 200 | 895,461 |
 
 ## License
 
