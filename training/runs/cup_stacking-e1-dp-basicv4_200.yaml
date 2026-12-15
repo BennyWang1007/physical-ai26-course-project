@@ -22,6 +22,12 @@ note: 'v4-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 e
   15k steps/h (data_s 0.28 vs updt_s 0.10). The first try (831441, 3090, 8 CPUs) was
   stopped at 9k.'
 result:
-  status: queued
+  status: done
   slurm_job: 831463
   code_commit: 787adcc
+  log: logs/cup_stacking-e1-dp-basicv4_200_831463.out
+  logged_steps: 200000
+  final_loss: 0.001
+  wall_time: '14:04:25'
+  gpu: NVIDIA GeForce RTX 4090
+  peak_gpu_mem_mib: 6768

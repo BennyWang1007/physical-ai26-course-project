@@ -23,6 +23,12 @@ note: 'v4-200, 200k steps, a checkpoint every 10k; evaluated at every 20k (100 e
   unlike the other E1 runs, so cup_stacking-e1-act-basicv4_200-4090 is the one evaluated.
   Kept for comparison; its checkpoints move to shome when training ends.'
 result:
-  status: queued
+  status: done
   slurm_job: 831459
   code_commit: 787adcc
+  log: logs/cup_stacking-e1-act-basicv4_200_831459.out
+  logged_steps: 200000
+  final_loss: 0.026
+  wall_time: 05:10:23
+  gpu: NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition
+  peak_gpu_mem_mib: 4976
