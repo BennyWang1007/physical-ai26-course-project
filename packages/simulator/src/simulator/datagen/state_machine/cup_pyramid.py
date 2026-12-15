@@ -7,7 +7,8 @@ with no language model at run time:
 * motion: :meth:`move_to`, :meth:`hold`, :meth:`pick` and :meth:`place_at` are Python generators that
   yield one end-effector command (hand position, gripper) per control step;
 * the program (:meth:`program`) fills the slots of the task's layout (``geometry.LAYOUTS``, chosen by
-  ``env.cfg.layout_name``) in slot order, picks the nearest free cup for each slot, and places the upper
+  ``env.cfg.layout_name``) in slot order, picks the nearest free cup for each slot (or, when the cfg sets
+  ``pick_order``, the next free cup of that fixed colour order; ``geometry.choose_next_cup``), and places the upper
   cups at the measured midpoint of the cups that carry them. Slots that are already filled when the
   program starts (perturbed-start evaluation) are kept and built upon.
 
@@ -42,6 +43,7 @@ from simulator.tasks.cup_pyramid.geometry import (
     LAYOUTS,
     TABLE_Z,
     Slot,
+    choose_next_cup,
     make_generator,
     settle_steps,
 )
@@ -104,6 +106,7 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         self._layout = None
         self._success_params: dict = {}
         self._budget = _MAX_EPISODE_STEPS
+        self._pick_order: tuple[str, ...] | None = None
 
     # ------------------------------------------------------------------ StateMachineBase interface
     def setup(self, env) -> None:
@@ -116,6 +119,10 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         if len(self._cups) != self._layout.num_slots:
             raise ValueError(f"{len(self._cups)} cups for the {self._layout.num_slots}-slot layout {self._layout.name}.")
         self._success_params = success_params(self._cups, self._layout.name)
+        order = getattr(env.cfg, "pick_order", None)
+        if order is not None and sorted(order) != sorted(self._cups):
+            raise ValueError(f"pick_order {list(order)} must list each of the cups {self._cups} once.")
+        self._pick_order = None if order is None else tuple(order)
         self._budget = min(_MAX_EPISODE_STEPS, int(env.max_episode_length))
 
     def reset(self) -> None:
@@ -300,13 +307,14 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
                 return (measured(slot.between[0]) + measured(slot.between[1])) / 2.0
             return torch.tensor(slot.nominal, device=dev, dtype=dt) + origin  # bottom end: its nominal slot
 
-        def nearest_free(target):
+        def next_cup(target):
             poses = self.get_cup_poses(env)
-            return min(free, key=lambda n: float(torch.linalg.norm(poses[n][:2] - target[:2])))
+            dist = {n: float(torch.linalg.norm(poses[n][:2] - target[:2])) for n in free}
+            return choose_next_cup(free, dist, self._pick_order)
 
         def build(slot: Slot):
             target = target_for(slot)
-            cup = nearest_free(target)
+            cup = next_cup(target)
             free.remove(cup)
             offset = yield from self.pick(env, cup)
             if offset is None:

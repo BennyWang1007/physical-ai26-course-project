@@ -6,6 +6,9 @@
 * ``HCIS-CupPyramid-LightGap-SingleArm-v0`` (:class:`CupPyramidLightGapEnvCfg`): the six-cup task with the
   light drawn from the seven light-grid cells Base 100 left empty (``geometry.LIGHT_GAP_CELLS``); used to
   record episodes 101-200 of the Base dataset.
+* ``HCIS-CupPyramid-Sequence-SingleArm-v0`` (:class:`CupPyramidSequenceEnvCfg`): the six-cup task with a fixed
+  colour order (red, orange, yellow, green, blue, purple -> slots 1-6) and the light uniform over the whole
+  light grid; used to record ``cup_pyramid_base200_sequence``.
 
 The cups (``scripts/assets/make_speed_cups.py``) start mouth down at random, well separated places on
 the kitchen counter: uniformly over a U-shaped region around the pyramid site, with a fixed rotation.
@@ -46,6 +49,8 @@ from .geometry import (
     CUP_NAMES_6,
     DEFAULT_TOLERANCES,
     LIGHT_GAP_CELLS,
+    LIGHT_GRID_INTENSITY,
+    LIGHT_GRID_TEMPERATURE,
     MIN_CUP_SEPARATION,
     PYRAMID_CENTER,
     PYRAMID_SPACING,
@@ -187,6 +192,9 @@ class CupPyramidEnvCfg(SingleArmFrankaTaskEnvCfg):
     light_intensity_range: tuple[float, float] = (4500.0, 5500.0)
     light_color_temperature_range: tuple[float, float] = (5300.0, 5900.0)
     light_cells: tuple | None = None
+    pick_order: tuple[str, ...] | None = None
+    """Read by the code policy: when set, slot k (build order) gets ``pick_order[k - 1]`` instead of the free cup
+    nearest the slot (``geometry.choose_next_cup``). Must list every tracked cup once."""
     """When set, the light is drawn from these ``((intensity_lo, hi), (temperature_lo, hi))`` cells (one chosen
     uniformly, then a uniform point in it) instead of the two ranges above; see ``geometry.LIGHT_GAP_CELLS``."""
 
@@ -351,3 +359,19 @@ class CupPyramidLightGapEnvCfg(CupPyramidEnvCfg):
     """
 
     light_cells: tuple | None = LIGHT_GAP_CELLS
+
+
+@configclass
+class CupPyramidSequenceEnvCfg(CupPyramidEnvCfg):
+    """The six-cup task with a fixed colour order and the light uniform over the whole light grid.
+
+    The code policy fills slots 1-6 (left, right and centre of the bottom row, then left and right of the middle
+    row, then the top) with the red, orange, yellow, green, blue and purple cup, in that order: the order the
+    task text already lists them in. Which cup comes next is then visible from the colours alone, instead of
+    depending on which free cup is a few cm nearer the slot. The light is uniform over 2500-8000 x 3000-6500 K,
+    the range of the in-coverage evaluation. Start region, text and episode length are those of Base 100.
+    """
+
+    pick_order: tuple[str, ...] | None = CUP_NAMES_6
+    light_intensity_range: tuple[float, float] = LIGHT_GRID_INTENSITY
+    light_color_temperature_range: tuple[float, float] = LIGHT_GRID_TEMPERATURE

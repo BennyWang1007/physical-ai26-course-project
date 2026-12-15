@@ -604,3 +604,24 @@ def sample_light_from_cells(rng, cells) -> tuple[float, float]:
     """
     (ilo, ihi), (tlo, thi) = cells[rng.randrange(len(cells))]
     return rng.uniform(ilo, ihi), rng.uniform(tlo, thi)
+
+
+# --- Which cup goes next -----------------------------------------------------------------------------------
+
+
+def choose_next_cup(free, distance: dict[str, float], pick_order=None) -> str:
+    """The cup the code policy fills the next slot with.
+
+    Without ``pick_order``: the free cup nearest the slot's target (``distance[name]``, xy). With it: the first
+    cup of ``pick_order`` that is still free, so slot 1 gets ``pick_order[0]`` and so on (cups already standing
+    in a slot at the start, as in the perturbed-start evaluation, are skipped).
+    """
+    free = list(free)
+    if not free:
+        raise ValueError("no free cup left")
+    if pick_order is not None:
+        for name in pick_order:
+            if name in free:
+                return name
+        raise ValueError(f"none of the free cups {free} is in pick_order {list(pick_order)}")
+    return min(free, key=lambda name: distance[name])

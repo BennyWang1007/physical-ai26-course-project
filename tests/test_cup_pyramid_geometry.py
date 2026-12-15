@@ -505,3 +505,37 @@ def test_sample_light_from_cells_is_reproducible():
     a = [geo.sample_light_from_cells(random.Random("7:rect_light:cells"), geo.LIGHT_GAP_CELLS) for _ in range(3)]
     b = [geo.sample_light_from_cells(random.Random("7:rect_light:cells"), geo.LIGHT_GAP_CELLS) for _ in range(3)]
     assert a == b
+
+
+
+# --- Next cup ---------------------------------------------------------------------------------------------
+
+
+def test_choose_next_cup_nearest_without_order():
+    dist = {"cup_red": 0.20, "cup_blue": 0.18, "cup_green": 0.30}
+    assert geo.choose_next_cup(["cup_red", "cup_blue", "cup_green"], dist) == "cup_blue"
+
+
+def test_choose_next_cup_follows_the_order():
+    order = geo.CUP_NAMES_6
+    free = list(order)
+    dist = {name: 1.0 - 0.1 * k for k, name in enumerate(order)}  # purple nearest, red farthest
+    picked = []
+    while free:
+        cup = geo.choose_next_cup(free, dist, order)
+        picked.append(cup)
+        free.remove(cup)
+    assert picked == list(order)
+
+
+def test_choose_next_cup_skips_cups_already_in_place():
+    order = geo.CUP_NAMES_6
+    free = ["cup_yellow", "cup_purple", "cup_blue"]  # red, orange, green already stand in slots
+    assert geo.choose_next_cup(free, {}, order) == "cup_yellow"
+
+
+def test_choose_next_cup_errors():
+    with pytest.raises(ValueError):
+        geo.choose_next_cup([], {}, None)
+    with pytest.raises(ValueError):
+        geo.choose_next_cup(["cup_red"], {}, ("cup_blue",))
