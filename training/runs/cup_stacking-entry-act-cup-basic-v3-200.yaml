@@ -19,6 +19,12 @@ note: Same settings as cup_stacking-entry-act-cup-basic-v2-200; only the dataset
   to cup-basic-v3-200 (200 episodes, ~16 s each, 190,100 frames vs 119,000 in v2).
   ACT and DP trained in parallel; rollout planned at 60k and 100k.
 result:
-  status: queued
+  status: done
   slurm_job: 831233
   code_commit: e81c2cc
+  log: logs/cup_stacking-entry-act-cup-basic-v3-200_831233.out
+  logged_steps: 100000
+  final_loss: 0.038
+  wall_time: 05:43:27
+  gpu: NVIDIA GeForce RTX 4090
+  peak_gpu_mem_mib: 5024
