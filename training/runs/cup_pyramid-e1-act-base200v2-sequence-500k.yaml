@@ -21,8 +21,10 @@ note: 'Same data as cup_pyramid-e1-act-base200v2-sequence (LouisChang/cup_pyrami
   on cp18 (-w cp18 --cpus-per-task=24 --mem=24G) with TRAIN_VENV=$HOME/venvs/pa26-cu128:
   the .venv packages (torchcodec 0.5, CPU decoding, lerobot 0.4.4) with torch 2.7.0+cu128
   for sm_120. Evaluated every 50k with 30 episodes, and at 100k/300k/500k with 100
-  (eval/cup_pyramid_eval.py).'
+  (eval/cup_pyramid_eval.py). Submitted through logs/gate_train.sbatch, which holds
+  the allocation until the venv is checked, then runs training/train.sbatch in the
+  same job.'
 result:
   status: queued
-  slurm_job: 831818
-  code_commit: 8f2cd3c
+  slurm_job: 831822
+  code_commit: 96bcb82
