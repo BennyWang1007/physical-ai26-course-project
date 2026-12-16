@@ -1,0 +1,23 @@
+run: cup_pyramid-e1-act-base200v2-sequence-450k
+owner: benny
+experiment: E1
+task: cup_pyramid
+policy: act
+dataset:
+  repo_id: LouisChang/cup_pyramid_base200_sequence
+  revision: a167b29d2b65582ed3510963de0430b7eae54d80
+train:
+  steps: 450000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: pro6000:1
+  time: 2-00:00:00
+note: 'Same data as cup_pyramid-e1-act-base200v2-sequence (LouisChang/cup_pyramid_base200_sequence),
+  trained from scratch for 450k steps (about 4 epochs of 895k frames; the 100k run
+  saw 0.89 epoch, and the Cup Stacking models peaked at 8-11 epochs). RTX PRO 6000
+  on cp18 (-w cp18 --cpus-per-task=24 --mem=24G) with TRAIN_VENV=$HOME/venvs/pa26-cu128:
+  the .venv packages (torchcodec 0.5, CPU decoding, lerobot 0.4.4) with torch 2.7.0+cu128
+  for sm_120. Evaluated every 50k with 30 episodes and at 450k with 100 (eval/cup_pyramid_eval.py).'
