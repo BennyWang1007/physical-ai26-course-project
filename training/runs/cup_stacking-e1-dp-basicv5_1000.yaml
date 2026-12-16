@@ -18,10 +18,13 @@ slurm:
 note: 'Final Entry model: v5-1000 (1000 episodes, 715k frames), 500k steps at batch
   16 = 8M samples, about 11 epochs (the v5-200 models peaked at 8-11 epochs). LeRobot''s
   default learning rate, as in every other run. .venv (torchcodec 0.5, CPU decoding)
-  on cp18 (-w cp18 --cpus-per-task=32 --mem=48G; 96 physical cores, batch 16 doubles
+  on cp18 (-w cp18 --cpus-per-task=32 --mem=80G; 96 physical cores, batch 16 doubles
   the video decoding per step). Checkpoint every 10k; evaluated every 50k with 100
-  episodes.'
+  episodes. Restarted 2026-12-16 with 80G: at 48G the job sat at its memory limit
+  (17G of DataLoader shared memory), the page cache of the dataset thrashed (1.3M
+  refaults) and it made only about 6k steps/h; the first try (831829) was stopped
+  at 10k.'
 result:
   status: queued
-  slurm_job: 831829
-  code_commit: 2fe2232
+  slurm_job: 831848
+  code_commit: c40a77b
