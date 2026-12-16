@@ -539,3 +539,41 @@ def test_choose_next_cup_errors():
         geo.choose_next_cup([], {}, None)
     with pytest.raises(ValueError):
         geo.choose_next_cup(["cup_red"], {}, ("cup_blue",))
+
+
+# --- Pre-built start (last-cup curriculum) -----------------------------------------------------------------
+
+
+def _prebuilt(seed, n=5):
+    return geo.sample_prebuilt_start(geo.make_generator(seed), geo.CUP_NAMES_6, n, geo.TRAIN_REGIONS)
+
+
+def test_prebuilt_start_fills_the_first_slots_and_passes_the_check():
+    for seed in range(20):
+        start = _prebuilt(seed)
+        pos = torch.tensor([[list(start[c]) for c in geo.CUP_NAMES_6]], dtype=torch.float64)
+        pos[..., 2] -= 0.002  # resting, after the 2 mm drop
+        filled, assignment = geo.slots_filled(*state(pos), L6, TOL)
+        assert filled[0, :5].all() and not filled[0, 5]
+        assert [geo.CUP_NAMES_6[int(assignment[0, k])] for k in range(5)] == list(geo.CUP_NAMES_6[:5])
+
+
+def test_prebuilt_start_last_cup_is_scattered_in_the_region():
+    for seed in range(20):
+        x, y, z = _prebuilt(seed)["cup_purple"]
+        assert geo.in_regions(x, y, geo.TRAIN_REGIONS)
+        assert z == pytest.approx(geo.TABLE_Z + 0.002)
+
+
+def test_prebuilt_start_upper_cups_rest_on_their_supports():
+    start = _prebuilt(3)
+    red, orange, yellow, green, blue = (start[c] for c in geo.CUP_NAMES_6[:5])
+    assert green[0] == pytest.approx((red[0] + yellow[0]) / 2) and blue[0] == pytest.approx((yellow[0] + orange[0]) / 2)
+    assert green[2] == pytest.approx(geo.level_z(1) + 0.002)
+    assert abs(green[1] - (red[1] + yellow[1]) / 2) <= 0.002 + 1e-9
+
+
+def test_prebuilt_start_is_reproducible_and_validates():
+    assert _prebuilt(7) == _prebuilt(7)
+    with pytest.raises(ValueError):
+        _prebuilt(0, n=7)

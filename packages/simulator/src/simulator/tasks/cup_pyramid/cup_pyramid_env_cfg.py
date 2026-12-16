@@ -9,6 +9,9 @@
 * ``HCIS-CupPyramid-Sequence-SingleArm-v0`` (:class:`CupPyramidSequenceEnvCfg`): the six-cup task with a fixed
   colour order (red, orange, yellow, green, blue, purple -> slots 1-6) and the light uniform over the whole
   light grid; used to record ``cup_pyramid_base200_sequence``.
+* ``HCIS-CupPyramid-LastCup-SingleArm-v0`` (:class:`CupPyramidLastCupEnvCfg`): the first five cups (red, orange,
+  yellow, green, blue) already stand on slots 1-5 and the purple cup is scattered; the policy only puts the
+  purple cup on top. A short curriculum task; used to record ``cup_pyramid_lastcup200``.
 
 The cups (``scripts/assets/make_speed_cups.py``) start mouth down at random, well separated places on
 the kitchen counter: uniformly over a U-shaped region around the pyramid site, with a fixed rotation.
@@ -60,7 +63,7 @@ from .geometry import (
     debounce_progress,
     fallback_points,
 )
-from .mdp import filled_slots, pyramid_settled, randomize_light_cells, reset_cups_scatter
+from .mdp import filled_slots, pyramid_settled, randomize_light_cells, reset_cups_prebuilt, reset_cups_scatter
 
 CUPS_ROOT = ASSETS_ROOT / "objects" / "speed_cups"
 CUP_NAMES = CUP_NAMES_6
@@ -375,3 +378,35 @@ class CupPyramidSequenceEnvCfg(CupPyramidEnvCfg):
     pick_order: tuple[str, ...] | None = CUP_NAMES_6
     light_intensity_range: tuple[float, float] = LIGHT_GRID_INTENSITY
     light_color_temperature_range: tuple[float, float] = LIGHT_GRID_TEMPERATURE
+
+
+@configclass
+class CupPyramidLastCupEnvCfg(CupPyramidSequenceEnvCfg):
+    """Curriculum task: only the last cup. Slots 1-5 already hold the red, orange, yellow, green and blue cup
+    (small offsets, ``geometry.sample_prebuilt_start``); the purple cup starts anywhere in the start region.
+
+    The arm starts at its usual home pose, the light is uniform over the whole grid and the success term is the
+    full six-cup check. ``factor.slots_filled`` starts at 5 and ``factor.step_index`` stays at 6.
+    """
+
+    task_description: str = "put the purple cup on top of the pyramid."
+    task_description_template: str = "put the {cup_purple} on top of the pyramid."
+    num_prebuilt: int = 5
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.episode_length_s = 30  # one pick-and-place cycle (the code policy needs about 15 s)
+
+    def cup_reset_event(self) -> EventTerm:
+        return EventTerm(
+            func=reset_cups_prebuilt,
+            mode="reset",
+            params={
+                "cup_names": list(self.tracked_object_names),
+                "cup_order": list(self.pick_order),
+                "num_prebuilt": self.num_prebuilt,
+                "regions": tuple(tuple(r) for r in self.scatter_regions),
+                "min_separation": self.min_cup_separation,
+                "seed_offset": self.episode_seed_offset,
+            },
+        )

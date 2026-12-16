@@ -496,6 +496,60 @@ def sample_perturbed_start(
     return xy
 
 
+def sample_prebuilt_start(
+    generator,
+    cup_order,
+    num_prebuilt: int,
+    regions,
+    min_separation: float = MIN_CUP_SEPARATION,
+    x_offset_max: float = 0.004,
+    y_offset_max: float = 0.004,
+    upper_y_offset_max: float = 0.002,
+    drop: float = 0.002,
+    layout: Layout | None = None,
+) -> dict[str, tuple[float, float, float]]:
+    """Start xyz of every cup when the first ``num_prebuilt`` slots of the six-cup pyramid are already built.
+
+    Slot k (build order) holds ``cup_order[k - 1]``. Bottom slots 1 and 2 move outward along the row by
+    U[0, ``x_offset_max``] and across it by U[-``y_offset_max``, ``y_offset_max``]; slot 3 stands on their
+    midpoint plus its own y offset. An upper cup stands on the midpoint of its two supports, plus
+    U[-``upper_y_offset_max``, ``upper_y_offset_max``] across the row, one level up. Every cup starts ``drop``
+    above its resting height. The remaining cups of ``cup_order`` are scattered over ``regions`` as in
+    :func:`sample_scatter_xy`, clear of the bottom row. All randomness comes from ``generator``.
+    """
+    import torch
+
+    layout = LAYOUT_6 if layout is None else layout
+    if not 0 <= num_prebuilt <= layout.num_slots or len(cup_order) != layout.num_slots:
+        raise ValueError(f"num_prebuilt {num_prebuilt} / {len(cup_order)} cups for {layout.num_slots} slots")
+
+    def u(lo: float, hi: float) -> float:
+        return lo + (hi - lo) * float(torch.rand(1, generator=generator, dtype=torch.float64))
+
+    xy: dict[int, tuple[float, float]] = {}
+    for slot in layout.slots[:num_prebuilt]:
+        nx, ny, _ = slot.nominal
+        if slot.supports:
+            (ax, ay), (bx, by) = xy[slot.supports[0]], xy[slot.supports[1]]
+            xy[slot.index] = ((ax + bx) / 2.0, (ay + by) / 2.0 + u(-upper_y_offset_max, upper_y_offset_max))
+        elif slot.between is not None:
+            (ax, ay), (bx, by) = xy[slot.between[0]], xy[slot.between[1]]
+            xy[slot.index] = ((ax + bx) / 2.0, (ay + by) / 2.0 + u(-y_offset_max, y_offset_max))
+        else:  # bottom end: outward along the row (slot 1 is at -x)
+            out = -1.0 if nx < PYRAMID_CENTER[0] else 1.0
+            xy[slot.index] = (nx + out * u(0.0, x_offset_max), ny + u(-y_offset_max, y_offset_max))
+    start: dict[str, tuple[float, float, float]] = {}
+    for slot in layout.slots[:num_prebuilt]:
+        start[cup_order[slot.index - 1]] = (*xy[slot.index], level_z(slot.level) + drop)
+    rest = list(cup_order[num_prebuilt:])
+    if rest:
+        bottom = [xy[s.index] for s in layout.slots[:num_prebuilt] if s.level == 0]
+        pts, _ = sample_scatter_xy(regions, len(rest), min_separation, generator, occupied=tuple(bottom))
+        for name, (x, y) in zip(rest, pts):
+            start[name] = (x, y, TABLE_Z + drop)
+    return start
+
+
 def settle_steps(settle_time_s: float, step_dt: float) -> int:
     """Consecutive control steps that make up ``settle_time_s`` (at least 1)."""
     # The small epsilon keeps 1.0 / (1 / 60) = 60.000000000000004 from rounding up to 61.

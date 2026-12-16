@@ -40,3 +40,13 @@ gym.register(
         "env_cfg_entry_point": f"{__name__}.cup_pyramid_env_cfg:CupPyramidSequenceEnvCfg",
     },
 )
+
+# Curriculum: slots 1-5 already built (red, orange, yellow, green, blue), put the purple cup on top.
+gym.register(
+    id="HCIS-CupPyramid-LastCup-SingleArm-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.cup_pyramid_env_cfg:CupPyramidLastCupEnvCfg",
+    },
+)
