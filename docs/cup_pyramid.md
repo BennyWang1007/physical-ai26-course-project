@@ -401,7 +401,8 @@ Base 200 is Base 100 (its episodes 0–99, unchanged) followed by 100
 episodes recorded with `HCIS-CupPyramid-LightGap-SingleArm-v0`. Base 200
 Sequence is 200 new episodes recorded with
 `HCIS-CupPyramid-Sequence-SingleArm-v0` (fixed colour order, section 3.2;
-light uniform over the whole grid).
+light uniform over the whole grid). LastCup 200 is 200 new episodes
+recorded with `HCIS-CupPyramid-LastCup-SingleArm-v0` (section 2.3).
 
 | Dataset | Episodes | Frames | `--seed` | Episode seeds |
 |---|---|---|---|---|
@@ -410,6 +411,7 @@ light uniform over the whole grid).
 | [`LouisChang/cup_pyramid_base200`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200) | 200 | 900,300 | Base 100, then 200, 210, …, 290 (one per 10 episodes) | `seed`·1,000,003 + 101·k |
 | [`LouisChang/cup_pyramid_base200_sequence`](https://huggingface.co/datasets/LouisChang/cup_pyramid_base200_sequence) | 200 | 895,461 | 300, 310, …, 490 (one per 10 episodes; +1 on a retry run) | `seed`·1,000,003 + 101·k |
 | [`LouisChang/cup_pyramid_lastcup200_sliced`](https://huggingface.co/datasets/LouisChang/cup_pyramid_lastcup200_sliced) | 200 | 182,760 | cut from Base 200 Sequence | as Base 200 Sequence |
+| [`LouisChang/cup_pyramid_lastcup200`](https://huggingface.co/datasets/LouisChang/cup_pyramid_lastcup200) | 200 | 180,325 | 500, 510, …, 690 (one per 10 episodes; +1 on a retry run) | `seed`·1,000,003 + 101·k |
 
 - **How it was recorded.**
   - Base 100 was recorded as ten 10-episode parts on 4 GPUs in parallel,
@@ -463,8 +465,28 @@ light uniform over the whole grid).
     LastCup dataset matches that eval.
   - In 8 episodes, `factor.slots_filled` drops to 4 for 6–15 frames while
     the purple cup is placed: a lower cup wobbles.
+- **LastCup 200.**
+  - Recorded as twenty 10-episode parts (seed 500 + 10·c for part c) on
+    one GPU of cp16. Five parts started on cp18 recorded nothing because
+    of an NFS stall there; they were cancelled and run again on cp16.
+  - Same colour order as Base 200 Sequence: slots 1–5 hold red, orange,
+    yellow, green and blue from the start, and every episode ends with
+    the purple cup on slot 6 (checked on the last frame of all 200).
+  - 805–1,029 frames per episode (median 902, about 15 s); the arm starts
+    at its home pose.
+  - Light 2501–7985, 3024–6497 K; 17–30 episodes in each of the nine grid
+    cells. Task text: 94 "cup", 106 "object".
+  - `factor.slots_filled` starts at 5 in 191 episodes. In the other 9 it
+    reads 2–4 for the first 6–15 frames while the pre-built upper cups
+    settle from their 2 mm drop. The five pre-built cups move at most
+    2.7 mm over a whole episode.
+  - 1 of 201 attempts failed: a pre-built green cup tipped over before the
+    policy moved. It was not saved; the next run of the part continued
+    with `--seed` + 1 (part 11).
+  - No episode seed repeats, and none is shared with Base 200 Sequence.
 - **Seeds.**
-  - No episode seed repeats within or across the datasets.
+  - No episode seed repeats within or across the recorded datasets (LastCup
+    200 Sliced reuses the episodes, and so the seeds, of Base 200 Sequence).
   - No recording seed is 42, and none uses `EVAL_SEED_OFFSET`.
 - **Outcomes.**
   - Every episode ends with all 6 slots filled, after 4,294–4,725 frames
