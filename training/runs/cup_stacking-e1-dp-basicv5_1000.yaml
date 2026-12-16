@@ -13,14 +13,15 @@ train:
   seed: 1000
   extra_args: []
 slurm:
-  gres: gpu:nvidia_geforce_rtx_4090:1
+  gres: gpu:nvidia_geforce_rtx_3090:1
   time: 2-00:00:00
 note: 'Final Entry model: v5-1000 (1000 episodes, 715k frames), 500k steps at batch
   16 = 8M samples, about 11 epochs (the v5-200 models peaked at 8-11 epochs). LeRobot''s
   default learning rate, as in every other run. .venv (torchcodec 0.5, CPU decoding)
-  on cp20 (-w cp20 --cpus-per-task=24 --mem=30000M). Checkpoint every 10k; evaluated
-  every 50k with 100 episodes.'
+  on cp18 (-w cp18 --cpus-per-task=32 --mem=48G; 96 physical cores, batch 16 doubles
+  the video decoding per step). Checkpoint every 10k; evaluated every 50k with 100
+  episodes.'
 result:
   status: queued
-  slurm_job: 831821
-  code_commit: 96bcb82
+  slurm_job: 831829
+  code_commit: 2fe2232
