@@ -20,3 +20,7 @@ note: 'Final Entry model: v5-1000 (1000 episodes, 715k frames), 500k steps at ba
   default learning rate, as in every other run. .venv (torchcodec 0.5, CPU decoding)
   on the whole of cp09 (-w cp09 --cpus-per-task=16 --mem=32G). Checkpoint every 10k;
   evaluated every 50k with 100 episodes.'
+result:
+  status: queued
+  slurm_job: 831820
+  code_commit: 96bcb82
