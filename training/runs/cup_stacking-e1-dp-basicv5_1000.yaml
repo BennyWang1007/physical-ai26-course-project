@@ -1,0 +1,22 @@
+run: cup_stacking-e1-dp-basicv5_1000
+owner: benny
+experiment: E1
+task: cup_stacking
+policy: diffusion
+dataset:
+  repo_id: luluboy/cup-basic-v5-1000
+  revision: 2bcba3652949d0804505e1f09a8d7b1425272808
+train:
+  steps: 500000
+  save_freq: 10000
+  batch_size: 16
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:nvidia_geforce_rtx_4090:1
+  time: 2-00:00:00
+note: 'Final Entry model: v5-1000 (1000 episodes, 715k frames), 500k steps at batch
+  16 = 8M samples, about 11 epochs (the v5-200 models peaked at 8-11 epochs). LeRobot''s
+  default learning rate, as in every other run. .venv (torchcodec 0.5, CPU decoding)
+  on cp20 (-w cp20 --cpus-per-task=24 --mem=30000M). Checkpoint every 10k; evaluated
+  every 50k with 100 episodes.'
