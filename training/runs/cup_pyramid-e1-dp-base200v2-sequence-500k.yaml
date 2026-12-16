@@ -18,13 +18,13 @@ slurm:
 note: 'Same data as cup_pyramid-e1-dp-base200v2-sequence (LouisChang/cup_pyramid_base200_sequence),
   trained from scratch for 500k steps (about 4.5 epochs of 895k frames; the 100k run
   saw 0.89 epoch, and the Cup Stacking models peaked at 8-11 epochs). RTX PRO 6000
-  on cp18 (-w cp18 --cpus-per-task=24 --mem=32G) with TRAIN_VENV=$HOME/venvs/pa26-cu128:
+  on cp18 (-w cp18 --cpus-per-task=24 --mem=56G) with TRAIN_VENV=$HOME/venvs/pa26-cu128:
   the .venv packages (torchcodec 0.5, CPU decoding, lerobot 0.4.4) with torch 2.7.0+cu128
   for sm_120. Evaluated every 50k with 30 episodes, and at 100k/300k/500k with 100
-  (eval/cup_pyramid_eval.py). Submitted through logs/gate_train.sbatch, which holds
-  the allocation until the venv is checked, then runs training/train.sbatch in the
-  same job.'
+  (eval/cup_pyramid_eval.py). Restarted 2026-12-16 with 56G: at 32G the 9.5 GB dataset
+  did not stay in the page cache (memory limit hit 1.6k times) and it made about 10k
+  steps/h; the first try (831823) was stopped at 40k.'
 result:
   status: queued
-  slurm_job: 831823
-  code_commit: 96bcb82
+  slurm_job: 831857
+  code_commit: 41b6ab5
