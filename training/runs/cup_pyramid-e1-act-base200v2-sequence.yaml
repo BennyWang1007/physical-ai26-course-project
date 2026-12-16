@@ -21,3 +21,13 @@ note: 'Base 200 v2 (''sequence''): LouisChang/cup_pyramid_base200_sequence, 200 
   0.5, CPU decoding) on the whole of cp09 (-w cp09 --cpus-per-task=16 --mem=32G).
   Evaluated at 20k/40k/60k/80k with 30 episodes and at 100k with 100 (eval/cup_pyramid_eval.py);
   checkpoints move to shome after evaluation.'
+result:
+  status: done
+  slurm_job: 831707
+  code_commit: 63c22e8
+  log: logs/cup_pyramid-e1-act-base200v2-sequence_831707.out
+  logged_steps: 100000
+  final_loss: 0.05
+  wall_time: 03:50:57
+  gpu: NVIDIA GeForce RTX 3090
+  peak_gpu_mem_mib: 4660
