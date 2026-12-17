@@ -1,0 +1,47 @@
+# ASL on the six-cup pyramid (Isaac Lab / Isaac Sim 5.1), no privileged information. Run with
+#   ASL_CUP_GPUS=0,1,2,3 venv/bin/python <repo>/scripts/asl/run_asl_cup.py --config config.yaml
+name: cup_pyramid6_sonnet55_medium_outcome
+task: cup_pyramid/pyramid6
+# The course repository is the task's source: the agent may not read it (ASL's deny rules).
+task_root: /mnt/pve/uhome/cjchang/physical-ai26-course-project
+instruction: >-
+  Stack the six cups on the counter into a 3-2-1 pyramid, mouths down. TASK.md in this directory says where the
+  pyramid must stand, what the robot, the cups and the cameras are, and what counts as success; read it before you
+  write or change the policy.
+train_episodes: "0:8"        # 8 dev layouts
+eval_episodes: "1000:1033"   # 33 test layouts, never shown to the agent
+tools: /mnt/bapve/shome/cjchang/asl_cup/tools.json
+out_root: /mnt/bapve/shome/cjchang/asl_cup/runs
+workspace_root: /mnt/bapve/shome/cjchang/asl_cup_ws
+off_limits:
+  - /mnt/bapve/shome/cjchang/asl_cup
+  - /mnt/bapve/shome/cjchang/pai26_datasets
+  - /mnt/pve/uhome/cjchang/.cache/pai26
+  - /mnt/pve/uhome/cjchang/asl
+  - /mnt/pve/uhome/cjchang/gapab
+  - /mnt/bapve/shome/cjchang/asl_robosimstudio_probe
+
+agent:
+  kind: claude_code
+  model: claude-sonnet-5-5   # effort medium: run_asl_cup.py adds --effort medium
+  max_turns: 80
+  thinking_tokens: 0
+
+# Outcome only: success, steps, how each episode ended, and the error the graph raised.
+feedback:
+  form: []
+  spatial: parts
+  granularity: semantic
+
+loop:
+  iterations: 7      # k0 (first policy) + 6 rounds of edits
+  eval_every: 3      # held-out at k0, k3, k6
+  perfect_streak: 2
+  max_usd: 50.0
+  fix_rounds: 2
+
+execution:
+  device: cuda:0
+  perception: none   # unused: the cup adapter has its own tools (no oracle)
+  motion: osc        # unused
+  timeout_s: 21600.0 # per batch
