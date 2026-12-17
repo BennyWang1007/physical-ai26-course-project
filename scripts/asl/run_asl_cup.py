@@ -14,7 +14,7 @@ changes is plumbing:
   workspace  also holds TASK.md (scene, cups, pyramid site, success rule: what is the same in every episode).
   revision   recorded as this repository's commit instead of a RoboSimStudio checkout.
 
-    python run_asl_cup.py --config config.yaml [--run-dir DIR] [--set key=value ...]
+    python run_asl_cup.py --config config.yaml [--task-md FILE] [--run-dir DIR] [--set key=value ...]
 
 Run it in the ASL venv on a GPU node, with ASL_CUP_GPUS listing the CUDA indices the workers may use.
 """
@@ -100,7 +100,11 @@ def main() -> int:
     ap.add_argument("--config", required=True)
     ap.add_argument("--run-dir")
     ap.add_argument("--set", action="append", default=[])
+    ap.add_argument("--task-md", help="what the agent gets as TASK.md (default: scripts/asl/TASK.md)")
     a = ap.parse_args()
+    global TASK_MD
+    if a.task_md:
+        TASK_MD = Path(a.task_md).resolve()
     cfg = load_config(a.config, a.set)
     AG.subprocess = _ClaudeSubprocess(cfg.agent.claude_binary)
     L.run_batch = cup_batch.run_batch

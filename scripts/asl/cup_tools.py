@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+import time
 import threading
 from typing import Any
 
@@ -191,8 +192,9 @@ class Sam3:
                 "boxes": [[float(v) for v in b] for b in boxes]}
 
 
-def build_registry(sim: SimClient, sam3: Sam3):
-    """A fresh GaP ToolRegistry with every tool of TOOL_SPECS."""
+def build_registry(sim: SimClient, sam3: Sam3, timer=None):
+    """A fresh GaP ToolRegistry with every tool of TOOL_SPECS. ``timer(name, t_start, seconds)``, when given, is
+    called after every tool call (harness-side timing; the policy never sees it)."""
     from gap_core.tools import ToolRegistry
 
     reg = ToolRegistry()
@@ -269,8 +271,28 @@ def build_registry(sim: SimClient, sam3: Sam3):
     }
     assert set(fns) == set(summaries), set(fns) ^ set(summaries)
     for name, fn in fns.items():
+        if timer is not None:
+            fn = _timed(name, fn, timer)
         reg.register_callable(name, fn, summary=summaries[name], requires_ctx=False)
     return reg
+
+
+def _timed(name: str, fn, timer):
+    """``fn`` with the same signature (GaP reads it), reporting its wall time to ``timer``."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        t0 = time.time()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            try:
+                timer(name, t0, time.time() - t0)
+            except Exception:  # noqa: BLE001 - timing must never break a tool call
+                pass
+
+    return wrapper
 
 
 if __name__ == "__main__":

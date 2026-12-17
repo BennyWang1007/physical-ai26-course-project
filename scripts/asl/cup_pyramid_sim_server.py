@@ -58,11 +58,12 @@ from simulator.datagen.state_machine.cup_stacking import CupStackingStateMachine
 from simulator.tasks.cup_pyramid.cup_pyramid_env_cfg import success_params  # noqa: E402
 from simulator.tasks.cup_pyramid.geometry import (  # noqa: E402
     DEFAULT_TOLERANCES,
+    LAYOUTS,
     light_grid_cells,
     sample_light_from_cells,
     settle_steps,
 )
-from simulator.tasks.cup_pyramid.mdp import filled_slots, pyramid_built  # noqa: E402
+from simulator.tasks.cup_pyramid.mdp import filled_slots, pyramid_built, read_cup_state  # noqa: E402
 
 TASK_ID = "HCIS-CupPyramid-SingleArm-v0"
 # Start states of the ASL episodes: neither a recording seed (cfg.seed < 1000, offset 0) nor an evaluation one
@@ -330,11 +331,34 @@ class CupPyramidServer:
         while not ep["ended"] and left > 0:
             self._step(*ep["cmd"])
             left -= 1
-        filled, _ = filled_slots(self.env, self.cups, self.cfg.layout_name)
+        filled, assignment = filled_slots(self.env, self.cups, self.cfg.layout_name)
         if not ep["ended"]:
             ep["close_kind"] = "policy_request"
         return {"success": bool(ep["success"]), "steps": ep["steps"], "close_kind": ep["close_kind"],
-                "slots_filled": int(filled[0].sum()), "seed": ep["seed"], "wall_s": round(time.time() - ep["t0"], 1)}
+                "slots_filled": int(filled[0].sum()), "seed": ep["seed"], "wall_s": round(time.time() - ep["t0"], 1),
+                "final": self._final_check(filled[0], assignment[0])}
+
+    def _final_check(self, filled, assignment) -> dict:
+        """Harness only: which part of the success check the final state passes (the policy never sees it)."""
+        tol = DEFAULT_TOLERANCES
+        layout = LAYOUTS[self.cfg.layout_name]
+        s = read_cup_state(self.env, self.cups, tol)
+        out = {"released": bool(s.released[0]), "max_tilt_deg": round(math.degrees(math.acos(
+                   max(-1.0, min(1.0, float(s.up_z[0].min()))))), 2),
+               "max_speed": round(float(s.speed[0].max()), 4), "held": int(s.held[0].sum())}
+        if bool(filled.all()):
+            pos = s.pos[0, :, :2]
+
+            def d(a: int, b: int) -> float:
+                return float(torch.linalg.norm(pos[int(assignment[a - 1])] - pos[int(assignment[b - 1])]))
+
+            out["bottom_spacing_m"] = [round(d(a, b), 4) for a, b in layout.bottom_pairs]
+            out["spacing_ok"] = all(tol.spacing_min <= v <= tol.spacing_max for v in out["bottom_spacing_m"])
+            if layout.collinear is not None:
+                e1, m, e2 = layout.collinear
+                out["collinear_err_m"] = round(d(e1, m) + d(m, e2) - d(e1, e2), 4)
+                out["collinear_ok"] = out["collinear_err_m"] <= tol.collinear_tol
+        return out
 
 
 def main() -> int:
