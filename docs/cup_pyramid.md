@@ -228,8 +228,9 @@ Then:
 
 `pyramid_ok` is true when every slot is filled and
 
-- each bottom pair ((1, 3) and (3, 2); three cups: (1, 2)) is 7.2–9.5 cm
-  apart,
+- each bottom pair ((1, 3) and (3, 2); three cups: (1, 2)) is 7.2–13.1 cm
+  apart (the maximum only rejects a gap the upper cup cannot sit across;
+  with every slot filled it never binds),
 - (six cups) the bottom row is straight: d13 + d32 − d12 ≤ 1 cm.
 
 The 12 cm height bound in "held" is a deliberate addition to the plain rule
@@ -248,7 +249,7 @@ policy's 6 mm placement error):
 | Tolerance | Value | Why |
 |---|---|---|
 | spacing, minimum | 2 · R_mouth − 3 mm = 7.2 cm | cups on the counter touch at 7.5 cm; the margin absorbs the 32-gon collider and contact offsets |
-| spacing, maximum | 2 · (R_mouth + R_base − 1.8 cm) = 9.5 cm | the upper cup's rim reaches R_mouth + R_base − d/2 into each support's flat top; keep ≥ 1.8 cm of it |
+| spacing, maximum | 2 · (R_mouth + R_base) = 13.1 cm | the upper cup's rim reaches R_mouth + R_base − d/2 into each support's flat top; wider than this it misses the tops and drops between the supports. Narrower gaps are judged by the upper slots' own checks (height, tilt, xy, settle). The 2.5 cm bottom anchor already caps a filled pair at 12.9 cm. Until 2026-12-18 this was 9.5 cm (≥ 1.8 cm of overlap kept) |
 | upper xy | 1.5 cm | at the nominal spacing the rim overlaps each support's top by 2.6 cm; 1.5 cm off still leaves 1.1 cm |
 | bottom xy | 2.5 cm | under half the slot pitch (3.95 cm): one cup can never fill two bottom slots |
 | z | 1.2 cm | a resting cup is within a few mm; far below half a level (4.75 cm) |

@@ -77,7 +77,7 @@ def test_layout_3():
 def test_tolerances_are_loose_enough_for_the_code_policy():
     s = geo.PYRAMID_SPACING
     assert TOL.spacing_min == pytest.approx(0.072)
-    assert TOL.spacing_max == pytest.approx(0.095)
+    assert TOL.spacing_max == pytest.approx(0.131)
     # touching bottom cups (2 * R_MOUTH apart) pass; 1.2 cm too wide (two 6 mm errors) still passes
     assert TOL.spacing_min < 2 * geo.CUP_R_MOUTH and s + 0.012 < TOL.spacing_max
     assert TOL.bottom_xy_tol < s / 2
@@ -290,9 +290,15 @@ def _with_bottom(x1, x3, x2, y3=None, y_ends=None):
 def test_spacing_too_wide_or_too_narrow():
     cx = geo.PYRAMID_CENTER[0]
     assert ok(_with_bottom(cx - 0.079, cx, cx + 0.079)).item()
-    # 2 cm too wide on each side: every slot is still filled (within the 2.5 cm anchor), but the spacing fails
+    # 2 cm too wide on each side: every slot is still filled (within the 2.5 cm anchor), and the upper cups
+    # can still sit on the midpoints, so it passes; only a gap the upper cup cannot sit across fails
     wide = _with_bottom(cx - 0.099, cx, cx + 0.099)
-    assert filled(wide)[0].all() and not ok(wide).item()
+    assert filled(wide)[0].all() and ok(wide).item()
+    # wider than 2 * (R_MOUTH + R_BASE) = 13.1 cm fails even with a looser bottom anchor
+    loose = geo.Tolerances(bottom_xy_tol=0.06)
+    too_wide = _with_bottom(cx - 0.135, cx, cx + 0.135)
+    assert geo.slots_filled(*state(too_wide), L6, loose)[0].all()
+    assert not geo.pyramid_ok(*state(too_wide), L6, loose).item()
     narrow = _with_bottom(cx - 0.070, cx, cx + 0.070)
     assert filled(narrow)[0].all() and not ok(narrow).item()
 

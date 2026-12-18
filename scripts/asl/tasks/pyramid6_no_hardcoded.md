@@ -42,8 +42,9 @@ down).
 
 - **Bottom row:** three cups on the counter in a straight line along world x,
   centred on (9.00, 6.40): nominally at x = 8.921, 9.000 and 9.079, y = 6.40.
-  Each must be within 2.5 cm of its nominal spot. Neighbouring bottom cups must
-  be 7.2 to 9.5 cm apart, and the row must be straight (within 1 cm).
+  Each must be within 2.5 cm of its nominal spot, and the row must be straight
+  (within 1 cm). The gap between neighbours only has to let the cup above sit
+  across it.
 - **Middle row:** two cups, each resting on two neighbouring bottom cups: its
   centre within 1.5 cm (in x and y) of the midpoint of the two cups below it,
   one cup height (9.5 cm) above the counter.

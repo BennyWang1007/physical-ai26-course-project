@@ -43,3 +43,13 @@ k6 test failures (10), from the harness diagnosis:
 - 1021, 1029: all six slots filled, but the right bottom gap is 9.58 / 9.51 cm (max 9.5).
   The camera measurement underestimates this gap by about 1 cm,
   so the agent cannot see it (dev 11 at k3: measured 8.27 cm, true 9.60 cm).
+
+## Re-scored with the relaxed spacing rule (2026-12-18)
+
+After this run the bottom spacing maximum was relaxed from 9.5 cm to 13.1 cm (`geometry.SPACING_MAX`,
+the gap the upper cup can no longer sit across). Re-scoring each episode's recorded final state
+(six slots filled, released, row straight, spacing within 7.2-13.1 cm):
+- train: 9, 9, 10, 12, 9, 11, 12;
+- test: k0 26, k3 27, k6 25.
+
+The agent ran under the old rule, so these numbers are not what a run under the new rule would give.

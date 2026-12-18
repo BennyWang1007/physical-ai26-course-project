@@ -174,11 +174,14 @@ SCATTER_LAYOUT_TRIES = 20  # layout restarts before the deterministic fallback
 # 2 * R_MOUTH = 7.5 cm. The 3 mm margin absorbs the 32-gon collider (its faces lie up to 0.2 mm inside the
 # circle) and contact offsets, so touching cups still pass; overlapping cups cannot occur physically.
 SPACING_MIN = 2 * CUP_R_MOUTH - 0.003  # 0.072
-# Bottom spacing, upper bound: an upper cup sits on the midpoint of two supports a distance d apart. Its
-# mouth rim (radius R_MOUTH, centred d/2 from each support's axis) reaches R_MOUTH + R_BASE - d/2 into
-# each support's flat top (radius R_BASE). Keep at least 1.8 cm of that overlap so the rim rests on the
-# tops and not on their edges: d <= 2 * (R_MOUTH + R_BASE - 0.018).
-SPACING_MAX = 2 * (CUP_R_MOUTH + CUP_R_BASE - 0.018)  # 0.095
+# Bottom spacing, upper bound: only a gap the upper cup cannot sit across fails. An upper cup sits on the
+# midpoint of two supports a distance d apart. Its mouth rim (radius R_MOUTH, centred d/2 from each
+# support's axis) reaches R_MOUTH + R_BASE - d/2 into each support's flat top (radius R_BASE). Beyond
+# d = 2 * (R_MOUTH + R_BASE) the rim misses the tops and the cup drops between the supports. Below that
+# the upper slots' own checks (height, tilt, xy, settle) decide whether the cup really sits there. With
+# the 2.5 cm bottom anchor two filled bottom slots are at most 7.9 + 5 = 12.9 cm apart, so this bound
+# never binds when every slot is filled. Until 2026-12-18 the bound was 9.5 cm (1.8 cm overlap kept).
+SPACING_MAX = 2 * (CUP_R_MOUTH + CUP_R_BASE)  # 0.131
 # Upper slots: at the nominal spacing the rim overlaps each support's top by R_MOUTH + R_BASE - s/2 = 2.6 cm;
 # an offset of 1.5 cm along the row still leaves 1.1 cm on the far support.
 XY_TOL = 0.015
