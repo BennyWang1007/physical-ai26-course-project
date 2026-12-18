@@ -54,7 +54,6 @@ _HAND_TO_TCP = 0.1034
 # grasp with the fingertips this far below the cup's closed top (where the cup is ~6.1 cm wide)
 _GRASP_DEPTH = 0.040
 _GRASP_PRESS = 0.008  # keep pushing the hand this much lower while closing: the taper pushes the fingers up
-_ARM_DAMPING = 10.0  # same arm damping the Entry Level state machines use while collecting
 _HOVER_CLEARANCE = 0.07  # hand above its grasp height before descending
 _LIFT_HAND_Z = 1.17  # hand height after a pick (world z); stays below the wall cabinets (z 1.545)
 _CARRY_CLEARANCE = 0.035  # carried cup's mouth above the highest placed cup while travelling
@@ -145,7 +144,6 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
 
     def get_action(self, env) -> torch.Tensor:
         robot = env.scene["robot"]
-        robot.write_joint_damping_to_sim(damping=_ARM_DAMPING)
         if self._program is None:
             self._cmd_pos = self._ee_pos_w(robot)[0].clone()
             self._yaw = self._choose_yaw(env)

@@ -692,6 +692,19 @@ def restart_randomization(env, env_cfg) -> None:
             setattr(env, attr, None)
 
 
+def reset_rollout_round(env, episode_start: int):
+    """Reset a round with factors keyed by counted episode id (same as scripts/rollout.py).
+
+    An env that finishes early is auto-reset by IsaacLab; the reset events restore its current factors, so the
+    policy's completion time cannot consume later counted episodes."""
+    env._rollout_episode_ids = [episode_start + env_id for env_id in range(env.num_envs)]
+    env._rollout_explicit_reset = True
+    try:
+        return env.reset()
+    finally:
+        env._rollout_explicit_reset = False
+
+
 def main():
     # Group-writable outputs, so a shared output folder stays writable for the group.
     os.umask(0o002)
@@ -704,7 +717,6 @@ def main():
     # Same action space and robot settings as data collection.
     env_cfg.use_joint_position_actions()
     env_cfg.seed = args_cli.seed
-    env_cfg.num_rerenders_on_reset = 5
     print(f"[infer] seed = {env_cfg.seed}", flush=True)
     if args_cli.episode_length_s is not None:
         env_cfg.episode_length_s = args_cli.episode_length_s
@@ -724,7 +736,7 @@ def main():
     print("[infer] resetting environment...", flush=True)
     # Every env interaction -- reset included -- must run under inference_mode (see scripts/rollout.py).
     with torch.inference_mode():
-        obs_dict, _ = env.reset()
+        obs_dict, _ = reset_rollout_round(env, 0)
     print("[infer] env.reset() returned", flush=True)
 
     checkpoints = [c.strip() for c in args_cli.policy_checkpoint_path.split(",") if c.strip()]
@@ -744,7 +756,7 @@ def main():
 
         restart_randomization(env, env_cfg)
         with torch.inference_mode():
-            obs_dict, _ = env.reset()
+            obs_dict, _ = reset_rollout_round(env, 0)
         start_episode = args_cli.restart_episode
         if start_episode:
             # Every finished episode resets the env twice: IsaacLab's auto-reset when it ends, then the reset that
@@ -757,8 +769,10 @@ def main():
                 raise ValueError(f"--restart_episode must be in 1..{max_episode_count - 1}, got {start_episode}.")
             print(f"[infer] fast-forwarding to episode {start_episode} ({2 * start_episode} resets)...", flush=True)
             with torch.inference_mode():
-                for _ in range(2 * start_episode):
+                for _ in range(2 * start_episode - 1):
                     obs_dict, _ = env.reset()
+                # The last one is the explicit reset that starts round `start_episode` (counted-episode factors).
+                obs_dict, _ = reset_rollout_round(env, start_episode)
         language_instruction = instructions()
         policy_obs_dict = preprocess_obs_dict(obs_dict["policy"], language_instruction)
         camera_infos = get_camera_infos(env, policy_obs_dict)
@@ -819,7 +833,7 @@ def main():
 
             if needs_reset:
                 with torch.inference_mode():
-                    obs_dict, _ = env.reset()
+                    obs_dict, _ = reset_rollout_round(env, episodes_done)
             needs_reset = True
             with torch.inference_mode():
                 round_factors = start_factors(env.scene, env_cfg, range(batch))
@@ -834,6 +848,8 @@ def main():
             ]
             done_mask = torch.zeros(num_envs, dtype=torch.bool, device=env.device)
             success_mask = torch.zeros(num_envs, dtype=torch.bool, device=env.device)
+            # A final partial round still steps the full batch; only the first `batch` envs are counted.
+            done_mask[batch:] = True
             round_start = time.time()
             step = 0
 
