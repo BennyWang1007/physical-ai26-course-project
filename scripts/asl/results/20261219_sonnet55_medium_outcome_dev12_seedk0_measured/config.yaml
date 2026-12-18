@@ -1,0 +1,58 @@
+name: cup_pyramid6_sonnet55_medium_outcome_dev12_seedk0_measured
+task: cup_pyramid/pyramid6
+task_root: /mnt/pve/uhome/cjchang/physical-ai26-course-project
+instruction: Stack the six cups on the counter into a 3-2-1 pyramid, mouths down.
+  TASK.md in this directory says where the pyramid must stand, what the robot, the
+  cups and the cameras are, and what counts as success; read it before you write or
+  change the policy.
+train_episodes: 0:12
+eval_episodes: 1000:1050
+tools: /mnt/bapve/shome/cjchang/asl_cup/tools.json
+rss_repo: null
+out_root: /mnt/bapve/shome/cjchang/asl_cup/runs
+off_limits:
+- /mnt/bapve/shome/cjchang/asl_cup
+- /mnt/bapve/shome/cjchang/pai26_datasets
+- /mnt/pve/uhome/cjchang/.cache/pai26
+- /mnt/pve/uhome/cjchang/asl
+- /mnt/pve/uhome/cjchang/gapab
+- /mnt/bapve/shome/cjchang/asl_robosimstudio_probe
+workspace_root: /mnt/bapve/shome/cjchang/asl_cup_ws
+agent:
+  kind: claude_code
+  model: claude-sonnet-5-5
+  max_turns: 80
+  thinking_tokens: 0
+  reasoning_effort: ''
+  env: {}
+  claude_binary: claude
+  codex_binary: codex
+  codex_sandbox: workspace-write
+  allowed_tools: Read,Edit,Write,Grep,Glob,Bash(./validate.sh:*)
+  timeout_s: 7200.0
+feedback:
+  form: []
+  spatial: parts
+  granularity: semantic
+  max_episodes: 6
+  max_frames: 16
+  cameras: []
+skills:
+  path: null
+  mode: none
+loop:
+  iterations: 7
+  eval_every: 3
+  perfect_streak: 2
+  max_usd: 50.0
+  fix_rounds: 2
+execution:
+  device: cuda:0
+  gpu: null
+  perception: none
+  motion: osc
+  settle_steps: 60
+  max_steps: 0
+  renderer: tiled
+  bus_timeout: 900.0
+  timeout_s: 21600.0

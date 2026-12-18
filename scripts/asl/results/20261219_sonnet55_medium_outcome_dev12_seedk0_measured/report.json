@@ -1,0 +1,160 @@
+{
+  "name": "cup_pyramid6_sonnet55_medium_outcome_dev12_seedk0_measured",
+  "task": "cup_pyramid/pyramid6",
+  "instruction": "Stack the six cups on the counter into a 3-2-1 pyramid, mouths down. TASK.md in this directory says where the pyramid must stand, what the robot, the cups and the cameras are, and what counts as success; read it before you write or change the policy.",
+  "agent": "claude_code",
+  "model": "claude-sonnet-5-5",
+  "feedback": {
+    "form": [],
+    "spatial": "parts",
+    "granularity": "semantic"
+  },
+  "iterations": [
+    {
+      "k": 0,
+      "changed": true,
+      "train": {
+        "successes": 4,
+        "n": 12,
+        "rows": 12
+      },
+      "eval": {
+        "successes": 9,
+        "n": 50
+      },
+      "agent_usd": 0.0
+    },
+    {
+      "k": 1,
+      "changed": true,
+      "train": {
+        "successes": 7,
+        "n": 12,
+        "rows": 12
+      },
+      "agent_usd": 0.4674
+    },
+    {
+      "k": 2,
+      "changed": true,
+      "train": {
+        "successes": 10,
+        "n": 12,
+        "rows": 12
+      },
+      "agent_usd": 0.6059
+    },
+    {
+      "k": 3,
+      "changed": true,
+      "train": {
+        "successes": 11,
+        "n": 12,
+        "rows": 12
+      },
+      "eval": {
+        "successes": 38,
+        "n": 50
+      },
+      "agent_usd": 0.7082
+    },
+    {
+      "k": 4,
+      "changed": true,
+      "train": {
+        "successes": 8,
+        "n": 12,
+        "rows": 12
+      },
+      "agent_usd": 0.7939
+    },
+    {
+      "k": 5,
+      "changed": true,
+      "train": {
+        "successes": 9,
+        "n": 12,
+        "rows": 12
+      },
+      "agent_usd": 0.9009
+    },
+    {
+      "k": 6,
+      "changed": true,
+      "train": {
+        "successes": 8,
+        "n": 12,
+        "rows": 12
+      },
+      "eval": {
+        "successes": 39,
+        "n": 50
+      },
+      "agent_usd": 1.0032
+    }
+  ],
+  "train_curve": [
+    [
+      0,
+      4,
+      12
+    ],
+    [
+      1,
+      7,
+      12
+    ],
+    [
+      2,
+      10,
+      12
+    ],
+    [
+      3,
+      11,
+      12
+    ],
+    [
+      4,
+      8,
+      12
+    ],
+    [
+      5,
+      9,
+      12
+    ],
+    [
+      6,
+      8,
+      12
+    ]
+  ],
+  "eval_curve": [
+    [
+      0,
+      9,
+      50
+    ],
+    [
+      3,
+      38,
+      50
+    ],
+    [
+      6,
+      39,
+      50
+    ]
+  ],
+  "best_by_train": 3,
+  "agent_usd": 1.0032,
+  "agent_tokens": {
+    "input": 76,
+    "cache_creation_input": 83093,
+    "cache_read_input": 2016150,
+    "output": 26651
+  },
+  "wall_min": 191.3,
+  "stopped": "iterations"
+}
