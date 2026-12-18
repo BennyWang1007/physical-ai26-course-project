@@ -13,8 +13,11 @@ changes is plumbing:
              `--setting-sources project` (only the workspace's own settings, which hold ASL's deny rules).
   workspace  also holds TASK.md (scene, cups, pyramid site, success rule: what is the same in every episode).
   revision   recorded as this repository's commit instead of a RoboSimStudio checkout.
+  seed       with --seed-k0 DIR, k0 is the policy in DIR (e.g. an earlier run's k000/workflow) instead of one the
+             agent writes; it is checked, trained and scored like any iterate, and the agent's first call, at k1,
+             starts a new session that improves it from k0's feedback.
 
-    python run_asl_cup.py --config config.yaml [--task-md FILE] [--run-dir DIR] [--set key=value ...]
+    python run_asl_cup.py --config config.yaml [--task-md FILE] [--seed-k0 DIR] [--run-dir DIR] [--set key=value ...]
 
 Run it in the ASL venv on a GPU node, with ASL_CUP_GPUS listing the CUDA indices the workers may use.
 """
@@ -24,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -34,6 +38,7 @@ sys.path.insert(0, str(HERE))
 
 import asl.agent as AG  # noqa: E402
 import asl.loop as L  # noqa: E402
+from asl.check import check_workflow  # noqa: E402
 from asl.config import load_config  # noqa: E402
 
 import cup_batch  # noqa: E402
@@ -83,9 +88,23 @@ class CupAgent(AG.Agent):
 
 
 class CupLoop(L.Loop):
-    def __init__(self, cfg, run_dir=None):
+    def __init__(self, cfg, run_dir=None, seed_k0: Path | None = None):
         super().__init__(cfg, run_dir)
         self.agent = CupAgent(cfg, self.run_dir)
+        self.seed_k0 = seed_k0
+
+    def _propose(self, it_dir, previous, brief, feedback, frames):
+        if self.seed_k0 is None or previous is not None or it_dir.name != "k000":
+            return super()._propose(it_dir, previous, brief, feedback, frames)
+        # k0 is the given policy: the loop copies it from the workspace, as it would an agent's.
+        target = self.agent.workspace / "workflow"
+        shutil.rmtree(target, ignore_errors=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(self.seed_k0, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        errors = check_workflow(target, self.tools)
+        (it_dir / "seeded_from.txt").write_text(f"{self.seed_k0}\n")
+        self.log("seed", k=0, source=str(self.seed_k0), errors=len(errors))
+        return errors
 
 
 def _git_rev() -> str:
@@ -101,6 +120,7 @@ def main() -> int:
     ap.add_argument("--run-dir")
     ap.add_argument("--set", action="append", default=[])
     ap.add_argument("--task-md", help="what the agent gets as TASK.md (default: scripts/asl/TASK.md)")
+    ap.add_argument("--seed-k0", help="a policy directory (workflow.json + scripts/) to use as k0")
     a = ap.parse_args()
     global TASK_MD
     if a.task_md:
@@ -110,7 +130,10 @@ def main() -> int:
     L.run_batch = cup_batch.run_batch
     type(cfg).rss = lambda self: REPO
     L._revision = lambda _repo: _git_rev()
-    loop = CupLoop(cfg, Path(a.run_dir) if a.run_dir else None)
+    seed = Path(a.seed_k0).resolve() if a.seed_k0 else None
+    if seed is not None and not (seed / "workflow.json").is_file():
+        raise SystemExit(f"--seed-k0 {seed}: no workflow.json")
+    loop = CupLoop(cfg, Path(a.run_dir) if a.run_dir else None, seed)
     report = loop.run()
     print(json.dumps({k: report.get(k) for k in ("train_curve", "eval_curve", "best_by_train", "agent_usd",
                                                  "stopped")}), flush=True)
