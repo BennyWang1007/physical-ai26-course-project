@@ -1,0 +1,73 @@
+{
+ "version": 3,
+ "meta": {"name": "cup_pyramid", "description": "Stack six cups into a 3-2-1 pyramid"},
+ "nodes": {
+  "setup": {"type": "subgraph", "ref": "setup_sg"},
+  "bottom": {"type": "subgraph", "ref": "bottom_sg", "inputs": {"state": {"$ref": "setup.state"}}},
+  "middle": {"type": "subgraph", "ref": "middle_sg", "inputs": {"state": {"$ref": "bottom.state"}}},
+  "top": {"type": "subgraph", "ref": "top_sg", "inputs": {"state": {"$ref": "middle.state"}}},
+  "done": {"type": "end", "status": "success"},
+  "abort": {"type": "end", "status": "failure", "recovery": [{"tool": "robot.open_gripper", "inputs": {}}]}
+ },
+ "edges": [["START", "setup"]],
+ "conditional_edges": {
+  "setup": {"router_field": "exit", "mapping": {"ok": "bottom", "failed": "abort"}},
+  "bottom": {"router_field": "exit", "mapping": {"ok": "middle", "failed": "abort"}},
+  "middle": {"router_field": "exit", "mapping": {"ok": "top", "failed": "abort"}},
+  "top": {"router_field": "exit", "mapping": {"ok": "done", "failed": "abort"}}
+ },
+ "subgraphs": {
+  "setup_sg": {
+   "skill": "generated",
+   "inputs": {},
+   "outputs": {"state": {"$ref": "run.state"}},
+   "nodes": {
+    "run": {"type": "script", "script": "scripts/init.py", "inputs": {}},
+    "ok": {"type": "noop"}
+   },
+   "edges": [["START", "run"], ["run", "ok"], ["ok", "END"]],
+   "conditional_edges": {},
+   "exit": {"router_field": null, "success_values": ["ok"]},
+   "on_error": "failed"
+  },
+  "bottom_sg": {
+   "skill": "generated",
+   "inputs": {"state": "str"},
+   "outputs": {"state": {"$ref": "run.state"}},
+   "nodes": {
+    "run": {"type": "script", "script": "scripts/stage.py", "inputs": {"stage": "bottom", "state": {"$ref": "in.state"}}},
+    "ok": {"type": "noop"}
+   },
+   "edges": [["START", "run"], ["run", "ok"], ["ok", "END"]],
+   "conditional_edges": {},
+   "exit": {"router_field": null, "success_values": ["ok"]},
+   "on_error": "failed"
+  },
+  "middle_sg": {
+   "skill": "generated",
+   "inputs": {"state": "str"},
+   "outputs": {"state": {"$ref": "run.state"}},
+   "nodes": {
+    "run": {"type": "script", "script": "scripts/stage.py", "inputs": {"stage": "middle", "state": {"$ref": "in.state"}}},
+    "ok": {"type": "noop"}
+   },
+   "edges": [["START", "run"], ["run", "ok"], ["ok", "END"]],
+   "conditional_edges": {},
+   "exit": {"router_field": null, "success_values": ["ok"]},
+   "on_error": "failed"
+  },
+  "top_sg": {
+   "skill": "generated",
+   "inputs": {"state": "str"},
+   "outputs": {"state": {"$ref": "run.state"}},
+   "nodes": {
+    "run": {"type": "script", "script": "scripts/stage.py", "inputs": {"stage": "top", "state": {"$ref": "in.state"}}},
+    "ok": {"type": "noop"}
+   },
+   "edges": [["START", "run"], ["run", "ok"], ["ok", "END"]],
+   "conditional_edges": {},
+   "exit": {"router_field": null, "success_values": ["ok"]},
+   "on_error": "failed"
+  }
+ }
+}

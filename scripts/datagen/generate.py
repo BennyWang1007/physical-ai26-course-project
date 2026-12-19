@@ -79,6 +79,8 @@ TASK_REGISTRY = {
     "HCIS-CupPyramid-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # code policy (Advanced Level)
     "HCIS-CupPyramid3-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # same code policy, three cups
     "HCIS-CupPyramid-LightGap-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # six cups, light-gap cells
+    "HCIS-CupPyramid-Sequence-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # six cups, fixed colour order
+    "HCIS-CupPyramid-LastCup-SingleArm-v0": (CupPyramidCodePolicy, "keyboard"),  # slots 1-5 pre-built, last cup
 }
 
 class RateLimiter:
