@@ -95,7 +95,7 @@ if [[ "${RESUME:-0}" == 1 ]]; then
   RESUME_CFG=$OUTPUT_DIR/checkpoints/last/pretrained_model/train_config.json
   [[ -f "$RESUME_CFG" ]] || { echo "RESUME=1: no $RESUME_CFG" >&2; exit 1; }
   echo "resume: from $(readlink -f "$OUTPUT_DIR/checkpoints/last") up to step $STEPS"
-  TRAIN_ARGS=(--config_path="$RESUME_CFG" --resume=true --dataset.video_backend="$VIDEO_BACKEND")
+  TRAIN_ARGS=(--config_path="$RESUME_CFG" --resume=true --dataset.video_backend="$VIDEO_BACKEND" --output_dir="$OUTPUT_DIR")
 else
   TRAIN_ARGS=(
     --dataset.repo_id="$REPO" "${DATA_ARGS[@]}"
