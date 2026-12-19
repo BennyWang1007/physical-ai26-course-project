@@ -89,7 +89,10 @@ def ensure_dataset(run: dict, dry_run: bool) -> Path:
 
 def cmd_submit(path: Path, dry_run: bool, sbatch_args: list[str]) -> None:
     run = load(path)
-    if output_dir(run).exists():
+    resume = os.environ.get("RESUME") == "1"  # continue the run in its folder (train.sbatch RESUME=1)
+    if resume and not (output_dir(run) / "checkpoints" / "last").exists():
+        sys.exit(f"RESUME=1 but {output_dir(run)}/checkpoints/last does not exist.")
+    if output_dir(run).exists() and not resume:
         sys.exit(f"{output_dir(run)} exists: LeRobot refuses to overwrite it. Rename the run or remove the folder.")
     if git("status", "--porcelain", "--", "training", "scripts", "packages"):
         print("warning: uncommitted changes under training/, scripts/ or packages/; code_commit will not match them")
@@ -106,6 +109,7 @@ def cmd_submit(path: Path, dry_run: bool, sbatch_args: list[str]) -> None:
         "BATCH_SIZE": str(train.get("batch_size", 8)),
         "SEED": str(train.get("seed", 1000)),
         "EXTRA_ARGS": " ".join(train.get("extra_args") or []),
+        "PRETRAINED": str(train.get("pretrained") or ""),  # start from this checkpoint (--policy.path)
     }
     cmd = ["sbatch", "--parsable", "-J", run["run"], "-o", f"logs/{run['run']}_%j.out"]
     if slurm.get("gres"):
@@ -121,6 +125,8 @@ def cmd_submit(path: Path, dry_run: bool, sbatch_args: list[str]) -> None:
                          capture_output=True, text=True).stdout.strip().split(";")[0]
     result = run.setdefault("result", {}) or {}
     run["result"] = result
+    if resume and result.get("slurm_job"):  # keep the earlier jobs' ids: their logs hold the earlier steps
+        result["previous_jobs"] = [*result.get("previous_jobs", []), result["slurm_job"]]
     result.update(status="queued", slurm_job=int(job), code_commit=git("rev-parse", "--short", "HEAD"))
     save(path, run)
     print(f"submitted job {job}")
