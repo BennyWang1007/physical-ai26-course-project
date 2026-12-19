@@ -8,7 +8,7 @@ dataset:
   revision: a167b29d2b65582ed3510963de0430b7eae54d80
 train:
   pretrained: /mnt/bapve/thome/dfhuang/physical-ai26-course-project/outputs/train/cup_pyramid-e1-act-base200v2-sequence-from-entry-v5-150k/checkpoints/500000/pretrained_model
-  steps: 250000
+  steps: 500000
   save_freq: 10000
   batch_size: 32
   seed: 1000
@@ -18,21 +18,24 @@ train:
 slurm:
   gres: gpu:nvidia_geforce_rtx_4090:1
   time: 2-00:00:00
-description: 'ACT continued from the pyramid ACT at 500k (Entry v5 start, batch 8) with a 4x larger batch:
-  batch 32, constant learning rate 2e-5 (backbone too), 250k more steps (about 8.7 more epochs, about
-  13 in total), RTX 4090. Inference with temporal ensembling (coeff 0.01).'
-note: 'Follow-up to cup_pyramid-e1-act-base200v2-sequence-from-entry-v5-150k, which reached 500k steps
-  at batch 8 (about 4.3 epochs of the ~920k-frame dataset) with avg max cups rising from ~1.0 at 200k
-  to ~1.9 at 500k but 0 successes. Question: does more data per step (more epochs) keep improving it?
-  Started as a new run (weights from the 500k checkpoint, fresh AdamW state, step counter from 0) instead
-  of resuming with a different batch, so steps, epochs and curves stay consistent within each run. LR
-  doubled with the batch (square-root rule for 4x batch). 250k x 32 = 8M samples, about 8.7 epochs. Planned
-  inference: every 25k steps, 50 episodes, te0.01. 2026-12-19: job 832564 died at step ~27k when thome
-  filled up (04:32). Resumed from 20k (RESUME=1) as job 832628 with the run folder on shome: /mnt/bapve/shome/dfhuang/pa26-outputs/train/<run>;
-  --mem=30000M.'
+description: 'ACT continued from the pyramid ACT at 500k (Entry v5 start, batch 8) with a 4x larger batch: batch
+  32, constant learning rate 2e-5 (backbone too), 500k more steps (about 17.4 epochs, about 21.7 in total with the
+  500k batch-8 start), RTX 4090. Inference with temporal ensembling (coeff 0.01).'
+note: 'Follow-up to cup_pyramid-e1-act-base200v2-sequence-from-entry-v5-150k, which reached 500k steps at batch
+  8 (about 4.3 epochs of the ~920k-frame dataset) with avg max cups rising from ~1.0 at 200k to ~1.9 at 500k but
+  0 successes. Question: does more data per step (more epochs) keep improving it? Started as a new run (weights
+  from the 500k checkpoint, fresh AdamW state, step counter from 0) instead of resuming with a different batch,
+  so steps, epochs and curves stay consistent within each run. LR doubled with the batch (square-root rule for 4x
+  batch). 250k x 32 = 8M samples, about 8.7 epochs. Planned inference: every 25k steps, 50 episodes, te0.01. 2026-12-19:
+  job 832564 died at step ~27k when thome filled up (04:32). Resumed from 20k (RESUME=1) as job 832628 with the
+  run folder on shome: /mnt/bapve/shome/dfhuang/pa26-outputs/train/<run>; --mem=30000M. 2026-12-20: extended from
+  250k to 500k steps (about 17.4 epochs at batch 32; the learning rate is constant, so nothing else changes). Job
+  832691 resumes from checkpoints/last at 250k (RESUME=1, STEPS=500000) once 832628 ends successfully (--dependency=afterok:832628).
+  Inference every 30k steps plus 500k, 50 episodes, te0.01.'
 result:
   status: queued
   slurm_job: 832628
   code_commit: 1700dd3
   previous_jobs:
   - 832564
+  next_job: 832691
