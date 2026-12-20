@@ -27,9 +27,10 @@ def main() -> None:
     ap.add_argument("--repo_id", default="BennyWang/cup_pyramid_base200v3")
     ap.add_argument("--base", type=Path, required=True)
     ap.add_argument("--recovery", type=Path, nargs="+", required=True)
+    ap.add_argument("--repeat", type=int, default=1, help="include every recovery dataset this many times (oversampling)")
     args = ap.parse_args()
 
-    roots = [args.base] + [r for r in args.recovery if episodes(r) > 0]
+    roots = [args.base] + [r for r in args.recovery if episodes(r) > 0] * args.repeat
     for r in roots:
         print(f"{r}: {episodes(r)} episodes")
     if args.out.exists():
