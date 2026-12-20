@@ -47,6 +47,13 @@ parser.add_argument(
     help="Number of episodes to run (successful or not).",
 )
 parser.add_argument("--quality", action="store_true", help="Whether to enable quality render mode.")
+parser.add_argument(
+    "--inject_prob",
+    type=float,
+    default=0.0,
+    help="Cup-pyramid code policy: chance per pick that the executed hand is moved 2-6 cm off the cup and closes on "
+    "nothing while the recorded action stays the expert's (recovery data). 0 = clean demonstrations.",
+)
 parser.add_argument("--use_lerobot_recorder", action="store_true", help="Whether to use lerobot recorder.")
 parser.add_argument("--lerobot_dataset_repo_id", type=str, default=None, help="Lerobot Dataset repository ID.")
 parser.add_argument("--lerobot_dataset_fps", type=int, default=60, help="Lerobot Dataset frames per second (one frame per env.step at 60 Hz).")
@@ -307,6 +314,13 @@ def main():
     # one-time state machine setup (e.g. FK calibration)
     sm = SMClass()
     sm.setup(env)
+    if args_cli.inject_prob > 0:
+        if not hasattr(sm, "inject_prob"):
+            raise ValueError("--inject_prob is only supported by the cup pyramid code policy.")
+        sm.inject_prob = args_cli.inject_prob
+        from simulator.utils.exec_override import install as install_exec_override
+
+        install_exec_override(env)
     env.reset()
     sm.reset()
 
@@ -375,6 +389,8 @@ def main():
 
                     sm.pre_step(env)
                     actions = sm.get_action(env)
+                    if args_cli.inject_prob > 0:
+                        env.exec_action_override = getattr(sm, "exec_action", None)
                     env.step(actions)
                     sm.advance()
 

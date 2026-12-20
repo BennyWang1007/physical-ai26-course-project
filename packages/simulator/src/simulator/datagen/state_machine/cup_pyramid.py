@@ -78,7 +78,21 @@ _YAW_JITTER = 0.12  # rad, drawn once per episode for diversity
 # XOR-ed into the episode seed so the jitter stream is not the same stream the reset drew the start state from.
 _YAW_SEED_SALT = 0x5EED_CAFE
 _MAX_PLACE_ERROR = 0.012  # m, xy error that aborts the episode
+_INJ_SEED_SALT = 0x1A7EC7ED
 _MAX_TILT_COS = math.cos(math.radians(30.0))
+# --- grasp check / recovery ---
+_FINGER_OPEN_SUM = 0.07  # both finger joints together (m): open is 0.08, a cup held across its top ~0.06
+_FINGER_MISS_SUM = 0.02  # closed below this -> the fingers closed on nothing
+_ALIGN_XY_TOL = 0.008  # hand-over-cup xy error (m) required before the fingers close
+_MAX_GRASP_TRIES = 3
+_HELD_XY_TOL = 0.02  # after closing, the cup's axis must be this close (xy) to the hand, else the grasp missed
+_REALIGN_STEPS = 150
+# --- executed-action injection (data collection only; the recorded label stays the expert's) ---
+_INJ_OFFSET_Y = (0.02, 0.06)  # m, lateral miss across the finger axis (72 of 92 observed failures were left/right)
+_INJ_OFFSET_X = 0.015  # m, +-
+_INJ_RAMP = 15  # steps, cosine ramp in/out of the offset so the executed motion stays smooth
+_INJ_HOLD = (5, 20)  # steps the offset is held at the grasp height before the (wrong) close starts
+_INJ_CLOSE = (10, 25)  # steps the fingers are commanded closed on the executed side
 _MAX_EPISODE_STEPS = 7200  # also capped at the task's episode length (4200 steps for the three-cup task)
 
 
@@ -103,6 +117,13 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         self._layout = None
         self._success_params: dict = {}
         self._budget = _MAX_EPISODE_STEPS
+        # executed-action injection: ``inject_prob`` is the chance that a pick is disturbed
+        self.inject_prob = 0.0
+        self._inj_rng: torch.Generator | None = None
+        self._exec_offset: torch.Tensor | None = None  # world xyz added to the executed hand target
+        self._exec_grip: float | None = None  # executed gripper command when it differs from the label
+        self.exec_action: torch.Tensor | None = None  # what the simulator should run; None = the label itself
+        self.injections = 0
 
     # ------------------------------------------------------------------ StateMachineBase interface
     def setup(self, env) -> None:
@@ -130,6 +151,11 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         self._success = False
         self.fail_reason = ""
         self.in_hand = None
+        self._inj_rng = None
+        self._exec_offset = None
+        self._exec_grip = None
+        self.exec_action = None
+        self.injections = 0
 
     def pre_step(self, env) -> None:
         """Abort the episode when a cup that is not in the hand tips over or leaves the counter."""
@@ -148,12 +174,20 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
             self._cmd_pos = self._ee_pos_w(robot)[0].clone()
             self._yaw = self._choose_yaw(env)
             self._program = self.program(env)
+            seeds = getattr(env, "cup_pyramid_episode_seed", None)
+            self._inj_rng = make_generator((int(seeds[0]) if seeds is not None else 0) ^ _INJ_SEED_SALT)
         if not self._finished and not self._failed:
             try:
                 self._cmd_pos, self._cmd_grip = next(self._program)
             except StopIteration:
                 self._finished = True
-        return self._action(env, self._cmd_pos, self._cmd_grip)
+        label = self._action(env, self._cmd_pos, self._cmd_grip)
+        self.exec_action = None
+        if self._exec_offset is not None or self._exec_grip is not None:
+            pos = self._cmd_pos if self._exec_offset is None else self._cmd_pos + self._exec_offset
+            grip = self._cmd_grip if self._exec_grip is None else self._exec_grip
+            self.exec_action = self._action(env, pos, grip)
+        return label
 
     def advance(self) -> None:
         if self._episode_done:
@@ -206,30 +240,94 @@ class CupPyramidCodePolicy(CupStackingStateMachine):
         for _ in range(steps):
             yield self._cmd_pos.clone(), grip
 
+    def finger_sum(self, env) -> float:
+        """Both finger joints together (m): ~0.08 open, ~0.06 around a cup, ~0 closed on nothing."""
+        robot = env.scene["robot"]
+        names = list(robot.data.joint_names)
+        return float(sum(robot.data.joint_pos[0, names.index(n)] for n in ("panda_finger_joint1", "panda_finger_joint2")))
+
+    def _rand(self, lo: float, hi: float) -> float:
+        return float(torch.empty(1).uniform_(lo, hi, generator=self._inj_rng))
+
+    def _inject_miss(self, env, cup_xy: torch.Tensor, grasp_z: float):
+        """Disturb the *executed* motion of this grasp: the hand sits 2-6 cm off the cup and closes on nothing.
+
+        The label (what ``get_action`` returns, and what is recorded) stays the expert's: servo the hand onto the cup
+        with the fingers open. Only ``exec_action`` carries the offset and the premature close, so the dataset
+        shows the states a mis-grasp leads to together with the actions that recover from them.
+        """
+        sign = 1.0 if self._rand(0.0, 1.0) < 0.5 else -1.0
+        off = torch.tensor([self._rand(-_INJ_OFFSET_X, _INJ_OFFSET_X), sign * self._rand(*_INJ_OFFSET_Y), 0.0],
+                           dtype=self._cmd_pos.dtype, device=self._cmd_pos.device)
+        hold = int(self._rand(*_INJ_HOLD))
+        close = int(self._rand(*_INJ_CLOSE))
+        self.injections += 1
+        print(f"[code-policy] inject: hand {off[0] * 100:+.1f}/{off[1] * 100:+.1f} cm off, close {close} steps")
+        target = torch.stack([cup_xy[0], cup_xy[1], torch.as_tensor(grasp_z, dtype=cup_xy.dtype, device=cup_xy.device)])
+        for i in range(_INJ_RAMP + hold + close + _INJ_RAMP):
+            k = min(i, _INJ_RAMP + hold + close + _INJ_RAMP - i - 1)
+            w = 0.5 - 0.5 * math.cos(math.pi * min(k, _INJ_RAMP) / _INJ_RAMP)  # 0 -> 1 -> 0
+            self._exec_offset = off * w
+            closing = _INJ_RAMP + hold <= i < _INJ_RAMP + hold + close
+            self._exec_grip = CLOSE if closing else None
+            yield target, OPEN
+        self._exec_offset = None
+        self._exec_grip = None
+
+    def _align_over(self, env, xy, z: float):
+        """Servo the open hand onto ``xy`` at height ``z`` until it is aligned and the fingers are open."""
+        target = torch.stack([xy[0], xy[1], torch.as_tensor(z, dtype=xy.dtype, device=xy.device)])
+        for _ in range(_REALIGN_STEPS):
+            err = float(torch.linalg.norm(self.hand_pos(env)[:2] - xy[:2]))
+            if err < _ALIGN_XY_TOL and abs(float(self.hand_pos(env)[2] - z)) < 0.006 and self.finger_sum(env) > _FINGER_OPEN_SUM:
+                return
+            yield target, OPEN
+
     def pick(self, env, cup: str):
-        """Grasp ``cup`` across its closed top and lift it to the travel height. Returns hand - cup offset."""
-        pos = self.get_cup_poses(env)[cup]
-        grasp_z = pos[2] + CUP_HEIGHT - _GRASP_DEPTH + _HAND_TO_TCP
-        here = self.hand_pos(env)
-        if here[2] < _LIFT_HAND_Z - 0.01:  # leave the previous spot vertically
-            yield from self.move_to(env, (here[0], here[1], _LIFT_HAND_Z), OPEN, tol=_LOOSE)
-        yield from self.move_to(env, (pos[0], pos[1], max(grasp_z + _HOVER_CLEARANCE, _LIFT_HAND_Z)), OPEN)
-        yield from self.move_to(env, (pos[0], pos[1], grasp_z), OPEN, speed=_SLOW, tol=0.003)
-        self._debug(env, f"{cup}_1_at_grasp", cup)
-        press = (pos[0], pos[1], grasp_z - _GRASP_PRESS)
-        for i in range(30):
-            if i % 5 == 4:
-                self._debug(env, f"{cup}_2_closing{i:02d}", cup)
-            yield torch.as_tensor(press, dtype=self._cmd_pos.dtype, device=self._cmd_pos.device), CLOSE
-        self._debug(env, f"{cup}_2_closed", cup)
-        self.in_hand = cup
-        yield from self.move_to(env, (pos[0], pos[1], _LIFT_HAND_Z), CLOSE, speed=_SLOW, tol=_LOOSE)
-        self._debug(env, f"{cup}_3_lifted", cup)
-        lifted = self.get_cup_poses(env)[cup]
-        if lifted[2] < TABLE_Z + 0.05:
-            self._fail(f"{cup} was not lifted (z={lifted[2]:.3f})")
-            return None
-        return self.hand_pos(env) - lifted
+        """Grasp ``cup`` across its closed top and lift it to the travel height. Returns hand - cup offset.
+
+        The grasp is verified from the finger joints: closed on nothing means open, back off, re-measure, retry.
+        """
+        for attempt in range(_MAX_GRASP_TRIES):
+            pos = self.get_cup_poses(env)[cup]
+            if attempt == 0 and os.environ.get("CUP_PYRAMID_TEST_MISS"):  # test hook: first grasp aims 4 cm off
+                pos = pos + torch.tensor([0.0, 0.04, 0.0], dtype=pos.dtype, device=pos.device)
+            grasp_z = pos[2] + CUP_HEIGHT - _GRASP_DEPTH + _HAND_TO_TCP
+            here = self.hand_pos(env)
+            if here[2] < _LIFT_HAND_Z - 0.01:  # leave the previous spot vertically
+                yield from self.move_to(env, (here[0], here[1], _LIFT_HAND_Z), OPEN, tol=_LOOSE)
+            yield from self.move_to(env, (pos[0], pos[1], max(grasp_z + _HOVER_CLEARANCE, _LIFT_HAND_Z)), OPEN)
+            yield from self.move_to(env, (pos[0], pos[1], grasp_z), OPEN, speed=_SLOW, tol=0.003)
+            if attempt == 0 and self.inject_prob > 0 and self._rand(0.0, 1.0) < self.inject_prob:
+                yield from self._inject_miss(env, pos[:2], float(grasp_z))
+            # never close unless the hand is over the cup with open fingers (also the way back from a mis-grasp)
+            yield from self._align_over(env, pos[:2], float(grasp_z))
+            self._debug(env, f"{cup}_1_at_grasp", cup)
+            press = (pos[0], pos[1], grasp_z - _GRASP_PRESS)
+            for i in range(30):
+                if i % 5 == 4:
+                    self._debug(env, f"{cup}_2_closing{i:02d}", cup)
+                yield torch.as_tensor(press, dtype=self._cmd_pos.dtype, device=self._cmd_pos.device), CLOSE
+            self._debug(env, f"{cup}_2_closed", cup)
+            gap = float(torch.linalg.norm(self.get_cup_poses(env)[cup][:2] - self.hand_pos(env)[:2]))
+            if self.finger_sum(env) < _FINGER_MISS_SUM or gap > _HELD_XY_TOL:  # not between the fingers
+                print(f"[code-policy] {cup}: grasp missed (fingers {self.finger_sum(env):.3f}, cup {gap * 100:.1f} cm off), retry {attempt + 1}")
+                yield from self.hold(OPEN, 20)
+                here = self.hand_pos(env)
+                yield from self.move_to(env, (here[0], here[1], _LIFT_HAND_Z), OPEN, tol=_LOOSE)
+                continue
+            self.in_hand = cup
+            yield from self.move_to(env, (pos[0], pos[1], _LIFT_HAND_Z), CLOSE, speed=_SLOW, tol=_LOOSE)
+            self._debug(env, f"{cup}_3_lifted", cup)
+            lifted = self.get_cup_poses(env)[cup]
+            if lifted[2] < TABLE_Z + 0.05 or self.finger_sum(env) < _FINGER_MISS_SUM:
+                print(f"[code-policy] {cup}: not lifted (z={float(lifted[2]):.3f}), retry {attempt + 1}")
+                self.in_hand = None
+                yield from self.hold(OPEN, 20)
+                continue
+            return self.hand_pos(env) - lifted
+        self._fail(f"{cup} could not be grasped in {_MAX_GRASP_TRIES} tries")
+        return None
 
     def predicted_release(self, env, cup: str) -> torch.Tensor:
         """Where the held ``cup`` will end up (xy) once the fingers open, from the cup's offset to the hand."""
