@@ -1,0 +1,24 @@
+run: cup_pyramid-e1-act-base200v3-ft450k-500k
+owner: benny
+experiment: E1
+task: cup_pyramid
+policy: act
+dataset:
+  repo_id: BennyWang/cup_pyramid_base200v3
+train:
+  steps: 500000
+  save_freq: 50000
+  batch_size: 8
+  seed: 1000
+  extra_args:
+  - --policy.pretrained_path=checkpoints/cup_pyramid-e1-act-base200v2-sequence-500k-450k
+slurm:
+  gres: pro6000:1
+  time: 2-00:00:00
+note: 'Ablation: initialised from the step-450k weights of cup_pyramid-e1-act-base200v2-sequence-500k
+  (--policy.pretrained_path), then 500k steps on Base 200 v3 with a fresh optimizer;
+  the normalisation stats are those of v3. RTX PRO 6000 on cp18, gated like the from-scratch
+  run.'
+result:
+  status: queued
+  slurm_job: 832870

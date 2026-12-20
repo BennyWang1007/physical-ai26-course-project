@@ -1,0 +1,23 @@
+run: cup_pyramid-e1-act-base200v3-500k
+owner: benny
+experiment: E1
+task: cup_pyramid
+policy: act
+dataset:
+  repo_id: BennyWang/cup_pyramid_base200v3
+train:
+  steps: 500000
+  save_freq: 50000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: pro6000:1
+  time: 2-00:00:00
+note: 'From scratch on Base 200 v3 (Base 200 sequence + recovery episodes, merged with
+  scripts/datagen/merge_v3.py), 500k steps, same settings as cup_pyramid-e1-act-base200v2-sequence-500k.
+  RTX PRO 6000 on cp18, TRAIN_VENV=$HOME/venvs/pa26-cu128. Submitted through a gate
+  script that holds the GPU until the dataset is merged (go file per job id).'
+result:
+  status: queued
+  slurm_job: 832866
