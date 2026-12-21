@@ -22,3 +22,8 @@ note: 'Ablation: initialised from the step-450k weights of cup_pyramid-e1-act-ba
 result:
   status: queued
   slurm_job: 832870
+  hf:
+  - tag: 100k
+    step: 100000
+    commit: 85172b435f1177cc47ea6158798a071a5c0c9ca2
+hf_repo: BennyWang/cup_pyramid-e1-act-base200v3-ft450k-500k
