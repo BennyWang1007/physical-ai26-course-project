@@ -77,7 +77,7 @@ def test_layout_3():
 def test_tolerances_are_loose_enough_for_the_code_policy():
     s = geo.PYRAMID_SPACING
     assert TOL.spacing_min == pytest.approx(0.072)
-    assert TOL.spacing_max == pytest.approx(0.095)
+    assert TOL.spacing_max == pytest.approx(0.131)
     # touching bottom cups (2 * R_MOUTH apart) pass; 1.2 cm too wide (two 6 mm errors) still passes
     assert TOL.spacing_min < 2 * geo.CUP_R_MOUTH and s + 0.012 < TOL.spacing_max
     assert TOL.bottom_xy_tol < s / 2
@@ -290,9 +290,15 @@ def _with_bottom(x1, x3, x2, y3=None, y_ends=None):
 def test_spacing_too_wide_or_too_narrow():
     cx = geo.PYRAMID_CENTER[0]
     assert ok(_with_bottom(cx - 0.079, cx, cx + 0.079)).item()
-    # 2 cm too wide on each side: every slot is still filled (within the 2.5 cm anchor), but the spacing fails
+    # 2 cm too wide on each side: every slot is still filled (within the 2.5 cm anchor), and the upper cups
+    # can still sit on the midpoints, so it passes; only a gap the upper cup cannot sit across fails
     wide = _with_bottom(cx - 0.099, cx, cx + 0.099)
-    assert filled(wide)[0].all() and not ok(wide).item()
+    assert filled(wide)[0].all() and ok(wide).item()
+    # wider than 2 * (R_MOUTH + R_BASE) = 13.1 cm fails even with a looser bottom anchor
+    loose = geo.Tolerances(bottom_xy_tol=0.06)
+    too_wide = _with_bottom(cx - 0.135, cx, cx + 0.135)
+    assert geo.slots_filled(*state(too_wide), L6, loose)[0].all()
+    assert not geo.pyramid_ok(*state(too_wide), L6, loose).item()
     narrow = _with_bottom(cx - 0.070, cx, cx + 0.070)
     assert filled(narrow)[0].all() and not ok(narrow).item()
 
@@ -505,3 +511,75 @@ def test_sample_light_from_cells_is_reproducible():
     a = [geo.sample_light_from_cells(random.Random("7:rect_light:cells"), geo.LIGHT_GAP_CELLS) for _ in range(3)]
     b = [geo.sample_light_from_cells(random.Random("7:rect_light:cells"), geo.LIGHT_GAP_CELLS) for _ in range(3)]
     assert a == b
+
+
+
+# --- Next cup ---------------------------------------------------------------------------------------------
+
+
+def test_choose_next_cup_nearest_without_order():
+    dist = {"cup_red": 0.20, "cup_blue": 0.18, "cup_green": 0.30}
+    assert geo.choose_next_cup(["cup_red", "cup_blue", "cup_green"], dist) == "cup_blue"
+
+
+def test_choose_next_cup_follows_the_order():
+    order = geo.CUP_NAMES_6
+    free = list(order)
+    dist = {name: 1.0 - 0.1 * k for k, name in enumerate(order)}  # purple nearest, red farthest
+    picked = []
+    while free:
+        cup = geo.choose_next_cup(free, dist, order)
+        picked.append(cup)
+        free.remove(cup)
+    assert picked == list(order)
+
+
+def test_choose_next_cup_skips_cups_already_in_place():
+    order = geo.CUP_NAMES_6
+    free = ["cup_yellow", "cup_purple", "cup_blue"]  # red, orange, green already stand in slots
+    assert geo.choose_next_cup(free, {}, order) == "cup_yellow"
+
+
+def test_choose_next_cup_errors():
+    with pytest.raises(ValueError):
+        geo.choose_next_cup([], {}, None)
+    with pytest.raises(ValueError):
+        geo.choose_next_cup(["cup_red"], {}, ("cup_blue",))
+
+
+# --- Pre-built start (last-cup curriculum) -----------------------------------------------------------------
+
+
+def _prebuilt(seed, n=5):
+    return geo.sample_prebuilt_start(geo.make_generator(seed), geo.CUP_NAMES_6, n, geo.TRAIN_REGIONS)
+
+
+def test_prebuilt_start_fills_the_first_slots_and_passes_the_check():
+    for seed in range(20):
+        start = _prebuilt(seed)
+        pos = torch.tensor([[list(start[c]) for c in geo.CUP_NAMES_6]], dtype=torch.float64)
+        pos[..., 2] -= 0.002  # resting, after the 2 mm drop
+        filled, assignment = geo.slots_filled(*state(pos), L6, TOL)
+        assert filled[0, :5].all() and not filled[0, 5]
+        assert [geo.CUP_NAMES_6[int(assignment[0, k])] for k in range(5)] == list(geo.CUP_NAMES_6[:5])
+
+
+def test_prebuilt_start_last_cup_is_scattered_in_the_region():
+    for seed in range(20):
+        x, y, z = _prebuilt(seed)["cup_purple"]
+        assert geo.in_regions(x, y, geo.TRAIN_REGIONS)
+        assert z == pytest.approx(geo.TABLE_Z + 0.002)
+
+
+def test_prebuilt_start_upper_cups_rest_on_their_supports():
+    start = _prebuilt(3)
+    red, orange, yellow, green, blue = (start[c] for c in geo.CUP_NAMES_6[:5])
+    assert green[0] == pytest.approx((red[0] + yellow[0]) / 2) and blue[0] == pytest.approx((yellow[0] + orange[0]) / 2)
+    assert green[2] == pytest.approx(geo.level_z(1) + 0.002)
+    assert abs(green[1] - (red[1] + yellow[1]) / 2) <= 0.002 + 1e-9
+
+
+def test_prebuilt_start_is_reproducible_and_validates():
+    assert _prebuilt(7) == _prebuilt(7)
+    with pytest.raises(ValueError):
+        _prebuilt(0, n=7)

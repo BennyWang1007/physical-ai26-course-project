@@ -1,0 +1,69 @@
+{
+ "version": 3,
+ "meta": {"name": "cup_pyramid", "description": "Stack six cups into a 3-2-1 pyramid, one row per subgraph"},
+ "nodes": {
+  "row0": {"type": "subgraph", "ref": "row0_sg"},
+  "row1": {"type": "subgraph", "ref": "row1_sg"},
+  "row2": {"type": "subgraph", "ref": "row2_sg"},
+  "finish": {"type": "subgraph", "ref": "finish_sg"},
+  "done": {"type": "end", "status": "success"},
+  "abort": {"type": "end", "status": "failure", "recovery": [{"tool": "robot.open_gripper", "inputs": {}}]}
+ },
+ "edges": [["START", "row0"]],
+ "conditional_edges": {
+  "row0": {"router_field": "exit", "mapping": {"ok": "row1", "failed": "abort"}},
+  "row1": {"router_field": "exit", "mapping": {"ok": "row2", "failed": "abort"}},
+  "row2": {"router_field": "exit", "mapping": {"ok": "finish", "failed": "abort"}},
+  "finish": {"router_field": "exit", "mapping": {"ok": "done", "failed": "abort"}}
+ },
+ "subgraphs": {
+  "row0_sg": {
+   "skill": "generated", "inputs": {},
+   "outputs": {"placed": {"$ref": "build.placed"}},
+   "nodes": {
+    "build": {"type": "script", "script": "scripts/build/build_row.py", "inputs": {"level": 0}},
+    "ok": {"type": "noop"}
+   },
+   "edges": [["START", "build"], ["build", "ok"], ["ok", "END"]],
+   "conditional_edges": {},
+   "exit": {"router_field": null, "success_values": ["ok"]},
+   "on_error": "failed"
+  },
+  "row1_sg": {
+   "skill": "generated", "inputs": {},
+   "outputs": {"placed": {"$ref": "build.placed"}},
+   "nodes": {
+    "build": {"type": "script", "script": "scripts/build/build_row.py", "inputs": {"level": 1}},
+    "ok": {"type": "noop"}
+   },
+   "edges": [["START", "build"], ["build", "ok"], ["ok", "END"]],
+   "conditional_edges": {},
+   "exit": {"router_field": null, "success_values": ["ok"]},
+   "on_error": "failed"
+  },
+  "row2_sg": {
+   "skill": "generated", "inputs": {},
+   "outputs": {"placed": {"$ref": "build.placed"}},
+   "nodes": {
+    "build": {"type": "script", "script": "scripts/build/build_row.py", "inputs": {"level": 2}},
+    "ok": {"type": "noop"}
+   },
+   "edges": [["START", "build"], ["build", "ok"], ["ok", "END"]],
+   "conditional_edges": {},
+   "exit": {"router_field": null, "success_values": ["ok"]},
+   "on_error": "failed"
+  },
+  "finish_sg": {
+   "skill": "generated", "inputs": {}, "outputs": {},
+   "nodes": {
+    "open": {"type": "tool", "tool": "robot.open_gripper", "inputs": {"steps": 30}},
+    "settle": {"type": "tool", "tool": "robot.wait", "inputs": {"steps": 60}},
+    "ok": {"type": "noop"}
+   },
+   "edges": [["START", "open"], ["open", "settle"], ["settle", "ok"], ["ok", "END"]],
+   "conditional_edges": {},
+   "exit": {"router_field": null, "success_values": ["ok"]},
+   "on_error": "failed"
+  }
+ }
+}

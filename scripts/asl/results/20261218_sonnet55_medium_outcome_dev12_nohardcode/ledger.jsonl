@@ -1,0 +1,19 @@
+{"t": 0.6, "event": "start", "run_dir": "/mnt/bapve/shome/cjchang/asl_cup/runs/cup_pyramid6_sonnet55_medium_outcome_dev12_nohardcode/20261218_003829", "task": "cup_pyramid/pyramid6", "agent": "claude_code", "model": "claude-sonnet-5-5", "feedback": "outcome/parts/semantic", "robosimstudio": "physical-ai26-course-project 5b6fe51; Isaac Sim 5.1"}
+{"t": 222.0, "event": "agent", "k": 0, "round": 0, "usd": 0.5375, "turns": 12, "changed": true, "errors": 0}
+{"t": 1141.9, "event": "train", "k": 0, "successes": 7, "n": 12}
+{"t": 3383.5, "event": "eval", "k": 0, "successes": 26, "n": 33}
+{"t": 3498.2, "event": "agent", "k": 1, "round": 0, "usd": 0.3538, "turns": 7, "changed": true, "errors": 0}
+{"t": 4137.6, "event": "train", "k": 1, "successes": 7, "n": 12}
+{"t": 4373.3, "event": "agent", "k": 2, "round": 0, "usd": 0.3666, "turns": 16, "changed": true, "errors": 0}
+{"t": 5174.6, "event": "train", "k": 2, "successes": 10, "n": 12}
+{"t": 5215.4, "event": "agent", "k": 3, "round": 0, "usd": 0.1767, "turns": 8, "changed": true, "errors": 0}
+{"t": 5949.2, "event": "train", "k": 3, "successes": 11, "n": 12}
+{"t": 8023.5, "event": "eval", "k": 3, "successes": 25, "n": 33}
+{"t": 8040.4, "event": "agent", "k": 4, "round": 0, "usd": 0.0925, "turns": 5, "changed": true, "errors": 0}
+{"t": 8836.5, "event": "train", "k": 4, "successes": 9, "n": 12}
+{"t": 8896.7, "event": "agent", "k": 5, "round": 0, "usd": 0.2402, "turns": 9, "changed": true, "errors": 0}
+{"t": 9721.7, "event": "train", "k": 5, "successes": 11, "n": 12}
+{"t": 9780.7, "event": "agent", "k": 6, "round": 0, "usd": 0.1518, "turns": 6, "changed": true, "errors": 0}
+{"t": 10494.9, "event": "train", "k": 6, "successes": 12, "n": 12}
+{"t": 12514.9, "event": "eval", "k": 6, "successes": 23, "n": 33}
+{"t": 12521.9, "event": "done", "stopped": "iterations", "best_by_train": 6, "agent_usd": 1.9191}

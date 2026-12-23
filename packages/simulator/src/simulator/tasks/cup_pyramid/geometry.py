@@ -174,11 +174,14 @@ SCATTER_LAYOUT_TRIES = 20  # layout restarts before the deterministic fallback
 # 2 * R_MOUTH = 7.5 cm. The 3 mm margin absorbs the 32-gon collider (its faces lie up to 0.2 mm inside the
 # circle) and contact offsets, so touching cups still pass; overlapping cups cannot occur physically.
 SPACING_MIN = 2 * CUP_R_MOUTH - 0.003  # 0.072
-# Bottom spacing, upper bound: an upper cup sits on the midpoint of two supports a distance d apart. Its
-# mouth rim (radius R_MOUTH, centred d/2 from each support's axis) reaches R_MOUTH + R_BASE - d/2 into
-# each support's flat top (radius R_BASE). Keep at least 1.8 cm of that overlap so the rim rests on the
-# tops and not on their edges: d <= 2 * (R_MOUTH + R_BASE - 0.018).
-SPACING_MAX = 2 * (CUP_R_MOUTH + CUP_R_BASE - 0.018)  # 0.095
+# Bottom spacing, upper bound: only a gap the upper cup cannot sit across fails. An upper cup sits on the
+# midpoint of two supports a distance d apart. Its mouth rim (radius R_MOUTH, centred d/2 from each
+# support's axis) reaches R_MOUTH + R_BASE - d/2 into each support's flat top (radius R_BASE). Beyond
+# d = 2 * (R_MOUTH + R_BASE) the rim misses the tops and the cup drops between the supports. Below that
+# the upper slots' own checks (height, tilt, xy, settle) decide whether the cup really sits there. With
+# the 2.5 cm bottom anchor two filled bottom slots are at most 7.9 + 5 = 12.9 cm apart, so this bound
+# never binds when every slot is filled. Until 2026-12-18 the bound was 9.5 cm (1.8 cm overlap kept).
+SPACING_MAX = 2 * (CUP_R_MOUTH + CUP_R_BASE)  # 0.131
 # Upper slots: at the nominal spacing the rim overlaps each support's top by R_MOUTH + R_BASE - s/2 = 2.6 cm;
 # an offset of 1.5 cm along the row still leaves 1.1 cm on the far support.
 XY_TOL = 0.015
@@ -496,6 +499,60 @@ def sample_perturbed_start(
     return xy
 
 
+def sample_prebuilt_start(
+    generator,
+    cup_order,
+    num_prebuilt: int,
+    regions,
+    min_separation: float = MIN_CUP_SEPARATION,
+    x_offset_max: float = 0.004,
+    y_offset_max: float = 0.004,
+    upper_y_offset_max: float = 0.002,
+    drop: float = 0.002,
+    layout: Layout | None = None,
+) -> dict[str, tuple[float, float, float]]:
+    """Start xyz of every cup when the first ``num_prebuilt`` slots of the six-cup pyramid are already built.
+
+    Slot k (build order) holds ``cup_order[k - 1]``. Bottom slots 1 and 2 move outward along the row by
+    U[0, ``x_offset_max``] and across it by U[-``y_offset_max``, ``y_offset_max``]; slot 3 stands on their
+    midpoint plus its own y offset. An upper cup stands on the midpoint of its two supports, plus
+    U[-``upper_y_offset_max``, ``upper_y_offset_max``] across the row, one level up. Every cup starts ``drop``
+    above its resting height. The remaining cups of ``cup_order`` are scattered over ``regions`` as in
+    :func:`sample_scatter_xy`, clear of the bottom row. All randomness comes from ``generator``.
+    """
+    import torch
+
+    layout = LAYOUT_6 if layout is None else layout
+    if not 0 <= num_prebuilt <= layout.num_slots or len(cup_order) != layout.num_slots:
+        raise ValueError(f"num_prebuilt {num_prebuilt} / {len(cup_order)} cups for {layout.num_slots} slots")
+
+    def u(lo: float, hi: float) -> float:
+        return lo + (hi - lo) * float(torch.rand(1, generator=generator, dtype=torch.float64))
+
+    xy: dict[int, tuple[float, float]] = {}
+    for slot in layout.slots[:num_prebuilt]:
+        nx, ny, _ = slot.nominal
+        if slot.supports:
+            (ax, ay), (bx, by) = xy[slot.supports[0]], xy[slot.supports[1]]
+            xy[slot.index] = ((ax + bx) / 2.0, (ay + by) / 2.0 + u(-upper_y_offset_max, upper_y_offset_max))
+        elif slot.between is not None:
+            (ax, ay), (bx, by) = xy[slot.between[0]], xy[slot.between[1]]
+            xy[slot.index] = ((ax + bx) / 2.0, (ay + by) / 2.0 + u(-y_offset_max, y_offset_max))
+        else:  # bottom end: outward along the row (slot 1 is at -x)
+            out = -1.0 if nx < PYRAMID_CENTER[0] else 1.0
+            xy[slot.index] = (nx + out * u(0.0, x_offset_max), ny + u(-y_offset_max, y_offset_max))
+    start: dict[str, tuple[float, float, float]] = {}
+    for slot in layout.slots[:num_prebuilt]:
+        start[cup_order[slot.index - 1]] = (*xy[slot.index], level_z(slot.level) + drop)
+    rest = list(cup_order[num_prebuilt:])
+    if rest:
+        bottom = [xy[s.index] for s in layout.slots[:num_prebuilt] if s.level == 0]
+        pts, _ = sample_scatter_xy(regions, len(rest), min_separation, generator, occupied=tuple(bottom))
+        for name, (x, y) in zip(rest, pts):
+            start[name] = (x, y, TABLE_Z + drop)
+    return start
+
+
 def settle_steps(settle_time_s: float, step_dt: float) -> int:
     """Consecutive control steps that make up ``settle_time_s`` (at least 1)."""
     # The small epsilon keeps 1.0 / (1 / 60) = 60.000000000000004 from rounding up to 61.
@@ -604,3 +661,24 @@ def sample_light_from_cells(rng, cells) -> tuple[float, float]:
     """
     (ilo, ihi), (tlo, thi) = cells[rng.randrange(len(cells))]
     return rng.uniform(ilo, ihi), rng.uniform(tlo, thi)
+
+
+# --- Which cup goes next -----------------------------------------------------------------------------------
+
+
+def choose_next_cup(free, distance: dict[str, float], pick_order=None) -> str:
+    """The cup the code policy fills the next slot with.
+
+    Without ``pick_order``: the free cup nearest the slot's target (``distance[name]``, xy). With it: the first
+    cup of ``pick_order`` that is still free, so slot 1 gets ``pick_order[0]`` and so on (cups already standing
+    in a slot at the start, as in the perturbed-start evaluation, are skipped).
+    """
+    free = list(free)
+    if not free:
+        raise ValueError("no free cup left")
+    if pick_order is not None:
+        for name in pick_order:
+            if name in free:
+                return name
+        raise ValueError(f"none of the free cups {free} is in pick_order {list(pick_order)}")
+    return min(free, key=lambda name: distance[name])

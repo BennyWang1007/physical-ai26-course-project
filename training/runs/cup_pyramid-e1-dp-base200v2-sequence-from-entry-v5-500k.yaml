@@ -1,0 +1,38 @@
+run: cup_pyramid-e1-dp-base200v2-sequence-from-entry-v5-500k
+owner: dfhuang
+experiment: E1
+task: cup_pyramid
+policy: diffusion
+dataset:
+  repo_id: LouisChang/cup_pyramid_base200_sequence
+  revision: a167b29d2b65582ed3510963de0430b7eae54d80
+train:
+  pretrained: /mnt/bapve/shome/wangyuhao/pa26_checkpoints/cup_stacking-e1-dp-basicv5_200/infer_copies/cup_stacking-e1-dp-basicv5_200-180k
+  steps: 500000
+  save_freq: 10000
+  batch_size: 8
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:nvidia_geforce_rtx_4090:1
+  time: 2-00:00:00
+description: Diffusion Policy fine-tuned from the Entry-level Cup Stacking DP (v5-200 @180k) on the same
+  pyramid data. Learning rate 1e-4 with cosine decay to 0 over 500k steps, batch 8, RTX 4090. Inference
+  as trained (32 actions per chunk).
+note: 'DP counterpart of cup_pyramid-e1-act-base200v2-sequence-from-entry-v5-150k (same dataset, revision,
+  batch and seed): weights start from the Entry-level Cup Stacking DP (cup_stacking-e1-dp-basicv5_200
+  @180k; same 9-dim state, 8-dim action, wrist + front cameras, n_obs_steps 2, horizon 64, 32 executed
+  actions). Decaying learning rate: the DP training preset (AdamW 1e-4, cosine schedule, 500 warmup steps)
+  decays to 0 over the 500k steps, unlike the ACT run''s constant 1e-5. Compare with Benny''s from-scratch
+  cup_pyramid-e1-dp-base200v2-sequence-500k. Full RTX 4090 (not a shard), --mem=56G (at 32G the 9.5 GB
+  dataset fell out of the page cache in the from-scratch run), excluding cp14 (down), cp16 (slow thome),
+  cp17 (4090s fail) and cp18; so in practice cp15. Inference every 50k with 50 episodes on cp18 (logs/auto_infer.sh,
+  POLICY=diffusion). 2026-12-19: job 832313 died at step ~240k when thome filled up (04:32). Resumed from
+  230k (RESUME=1) as job 832627 with the run folder on shome: /mnt/bapve/shome/dfhuang/pa26-outputs/train/<run>;
+  --mem=56G.'
+result:
+  status: queued
+  slurm_job: 832627
+  code_commit: 1700dd3
+  previous_jobs:
+  - 832313

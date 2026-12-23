@@ -31,6 +31,7 @@ from .geometry import (
     pyramid_ok,
     sample_light_from_cells,
     sample_perturbed_start,
+    sample_prebuilt_start,
     sample_scatter_xy,
     settle_steps,
     slots_filled,
@@ -186,6 +187,32 @@ def reset_cups_perturbed(
         for _, gen in gens
     ]
     _write_cups(env, [i for i, _ in gens], cup_names, xy, z)
+
+
+def reset_cups_prebuilt(
+    env,
+    env_ids,
+    cup_names: list[str],
+    cup_order: list[str],
+    num_prebuilt: int,
+    regions,
+    min_separation: float,
+    seed_offset: int = 0,
+) -> None:
+    """Six-cup pyramid: slots 1..``num_prebuilt`` already built with ``cup_order`` (small offsets), the rest
+    scattered; see ``geometry.sample_prebuilt_start``. Each cup is dropped from 2 mm above its resting height."""
+    gens = _episode_generators(env, env_ids, seed_offset)
+    device = env.device
+    ids = [i for i, _ in gens]
+    ids_t = torch.tensor(ids, dtype=torch.long, device=device)
+    starts = [sample_prebuilt_start(gen, cup_order, num_prebuilt, regions, min_separation) for _, gen in gens]
+    rot = torch.zeros(len(ids), 4, device=device)
+    rot[:, 0] = 1.0  # mouth down, no yaw
+    for name in cup_names:
+        pos = torch.tensor([s[name] for s in starts], dtype=torch.float32, device=device) + env.scene.env_origins[ids_t]
+        asset = env.scene[name]
+        asset.write_root_pose_to_sim(torch.cat([pos, rot], dim=-1), env_ids=ids_t)
+        asset.write_root_velocity_to_sim(torch.zeros(len(ids), 6, device=device), env_ids=ids_t)
 
 
 class randomize_light_cells(ManagerTermBase):
