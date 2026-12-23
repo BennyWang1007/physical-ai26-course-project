@@ -1,0 +1,32 @@
+run: cup_stacking-e1-dp-basicv5_1000-r2
+owner: benny
+experiment: E1
+task: cup_stacking
+policy: diffusion
+dataset:
+  repo_id: luluboy/cup-basic-v5-1000
+  revision: 2bcba3652949d0804505e1f09a8d7b1425272808
+train:
+  steps: 500000
+  save_freq: 10000
+  batch_size: 16
+  seed: 1000
+  extra_args: []
+slurm:
+  gres: gpu:1
+  time: 2-00:00:00
+note: Backup of cup_stacking-e1-dp-basicv5_1000 (job 831903, cp20, 30000M), submitted
+  in case 831903 is OOM-killed again. Same data, steps, batch and seed; pinned to
+  cp15 (4090) with 28 CPUs = 28 workers and 56G (set with scontrol update while pending;
+  first submitted as any GPU on cp12/13/15, 16 CPUs, 48G). Its helper runs with EVAL_EVERY=1000
+  (no inference) until it is needed.
+result:
+  status: failed
+  slurm_job: 831913
+  code_commit: c2c50b4
+  log: logs/cup_stacking-e1-dp-basicv5_1000-r2_831913.out
+  logged_steps: 101600
+  final_loss: 0.003
+  wall_time: '10:27:16'
+  gpu: NVIDIA GeForce RTX 4090
+  peak_gpu_mem_mib: 8276

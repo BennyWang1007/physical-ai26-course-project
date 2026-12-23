@@ -25,6 +25,17 @@ note: 'Same data as cup_pyramid-e1-act-base200v2-sequence (LouisChang/cup_pyrami
   the allocation until the venv is checked, then runs training/train.sbatch in the
   same job.'
 result:
-  status: queued
+  status: done
   slurm_job: 831822
   code_commit: 96bcb82
+  log: logs/cup_pyramid-e1-act-base200v2-sequence-500k_831822.out
+  logged_steps: 500000
+  final_loss: 0.026
+  wall_time: '17:02:02'
+  gpu: NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition
+  peak_gpu_mem_mib: 5136
+  hf:
+  - tag: 500k
+    step: 500000
+    commit: 4f2e3527510d2eef0bfe434e0d9bf7e27309a8f9
+hf_repo: BennyWang/cup_pyramid-e1-act-base200v2-sequence-500k

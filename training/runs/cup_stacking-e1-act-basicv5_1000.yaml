@@ -21,6 +21,12 @@ note: 'Final Entry model: v5-1000 (1000 episodes, 715k frames), 500k steps at ba
   on the whole of cp09 (-w cp09 --cpus-per-task=16 --mem=32G). Checkpoint every 10k;
   evaluated every 50k with 100 episodes.'
 result:
-  status: queued
+  status: done
   slurm_job: 831820
   code_commit: 96bcb82
+  log: logs/cup_stacking-e1-act-basicv5_1000_831820.out
+  logged_steps: 500000
+  final_loss: 0.015
+  wall_time: 1-09:40:56
+  gpu: NVIDIA GeForce RTX 3090
+  peak_gpu_mem_mib: 8644

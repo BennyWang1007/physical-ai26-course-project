@@ -11,7 +11,8 @@ train:
   save_freq: 10000
   batch_size: 16
   seed: 1000
-  extra_args: []
+  extra_args:
+  - --num_workers=12
 slurm:
   gres: gpu:nvidia_geforce_rtx_4090:1
   time: 2-00:00:00
@@ -24,8 +25,17 @@ note: 'Final Entry model: v5-1000 (1000 episodes, 715k frames), 500k steps at ba
   at its memory limit; 831848 (cp18, 80G) no longer did but still made only about
   4k steps/h: py-spy showed the workers in CPU image augmentation (ColorJitter hue,
   sharpness), about 5x slower per CPU on the busy cp18 than on cp20 (where v5-200
-  DP made 31k steps/h).'
+  DP made 31k steps/h). 831874 (cp20, 20 CPUs/20 workers, 30000M) was OOM-killed at
+  20k while saving a checkpoint (MaxRSS 30.7 GB); kept in outputs/train/_aborted/
+  and shome pa26_checkpoints/<run>-831874. Restarted from scratch with --num_workers=12
+  (20 CPUs) to cut DataLoader shared memory.'
 result:
-  status: queued
-  slurm_job: 831874
-  code_commit: 982e78a
+  status: done
+  slurm_job: 831903
+  code_commit: c2c50b4
+  log: logs/cup_stacking-e1-dp-basicv5_1000_831903.out
+  logged_steps: 500000
+  final_loss: 0.0
+  wall_time: 1-13:24:57
+  gpu: NVIDIA GeForce RTX 4090
+  peak_gpu_mem_mib: 8402
