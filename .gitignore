@@ -45,3 +45,4 @@ private_tasks/*
 
 # Slurm job logs
 logs/
+queue/
